@@ -38,6 +38,10 @@ int main() {
     { Tracker t; i64 n = 1000; ok("그림 프로그램 밖에서 쓴 펜은 세지 않음", run(t, n, 20000, true, false) == 0 && run(t, n, 1000, false, true) == 0); }
     ok("올려 둔 펜의 떨림은 움직임이 아님", !motion(0)); ok("획은 움직임", motion(1)); ok("순번만 느는 보고는 움직임이 아님", !motion(2));
     ok("바이트 경계의 떨림도 움직임이 아님", !motion(3)); ok("느린 가로선도 움직임", motion(4));
+    { auto j = [](const char *tag) { return latestVersion(std::string("{\"url\":\"x\",\"tag_name\":") + tag + ",\"name\":\"a\"}"); };
+      ok("최신 버전 번호 읽기", j("\"v14\"") == 14 && latestVersion("{\n  \"tag_name\" : \"v120\"\n}") == 120);
+      ok("모르는 형식의 답은 무시", !j("\"v14-beta\"") && !j("\"14\"") && !j("\"v\"") && !j("\"v-3\"") && !j("\"v0\"") && !j("\"v99999999999\"") && !j("null") && !latestVersion("") && !latestVersion("{\"tag_name\"") && !latestVersion("{\"tag_name\":\"v14") && !latestVersion("<html>v14</html>"));
+      ok("설명 글에 적힌 가짜 항목에 속지 않음", latestVersion("{\"body\":\"\\\"tag_name\\\":\\\"v99\\\"\",\"tag_name\":\"v13\"}") == 13); }
     ok("시간 표기", hm(59 * 60000) == L"59분" && hm(3600000) == L"1시간" && hm(8040000) == L"2시간 14분");
     { const int n = sizeof QUOTES / sizeof *QUOTES; bool uniq = true, adj = true, stable = true; int same = 0, prev = -1;
       for (int day = d; day < d + 400; day++) { std::set<int> seen;

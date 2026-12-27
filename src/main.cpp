@@ -1,5 +1,6 @@
+// Copyright (C) 2026 Taebit. SPDX-License-Identifier: GPL-3.0-or-later (전문은 LICENSE)
 // Drawing_Time: 그림 프로그램에서 펜을 실제로 움직인 시간만 재서 바탕화면에 보여 준다.
-// 입력은 듣기만 한다(Raw Input). 키보드, 화면, 창 제목, 펜 좌표를 기록하지 않고 네트워크를 쓰지 않는다.
+// 입력은 듣기만 한다(Raw Input). 키보드, 화면, 창 제목, 펜 좌표를 기록하지 않는다. 네트워크는 최신 버전을 확인할 때만 쓴다(update.h).
 // 마우스를 고르면 그림 프로그램 안에서 왼쪽 버튼을 누른 채 그은 시간도 센다.
 #ifndef UNICODE
 #define UNICODE
@@ -29,8 +30,8 @@ typedef std::wstring W;
 
 #define WM_TRAY (WM_APP + 1)
 #define WM_BIGCLOSE (WM_APP + 2)
-enum { M_NEXT = 1, M_ADDAPP, M_SETTINGS, M_RESETPOS, M_GOAL, M_QUIT, M_GUIDE };
-enum Hit { H_NONE, H_WEEK, H_MONTH, H_QUOTE, H_BAR, H_GEAR, H_MIN, H_MAX, H_CLOSE };
+enum { M_NEXT = 1, M_ADDAPP, M_SETTINGS, M_RESETPOS, M_GOAL, M_QUIT, M_GUIDE, M_UPDATE };
+enum Hit { H_NONE, H_WEEK, H_MONTH, H_QUOTE, H_BAR, H_GEAR, H_MIN, H_MAX, H_CLOSE, H_UPDATE };
 const float PI_F = 3.14159265f;
 const int DEMO_SPEED = 60;
 
@@ -318,10 +319,16 @@ static void drawCard(Graphics &g) {
     for (int i = 10; i > 0; i--) box(g, MG - i * 1.5f, MG - i * 1.5f + 5, L.w + i * 3.f, L.h + i * 3.f, 24 + i * 1.5f, Color(3, 20, 30, 50));
     box(g, MG, MG, L.w, L.h, 24, Color(255, 255, 255, 255));
 }
+static int g_update;                     // 새 버전 번호. 0이면 없음
+static W updateName() { return L"v" + std::to_wstring(g_update); }
+static float g_updateW;                  // 새 버전 단추의 폭
 const float BTN = 34;                    // 창 버튼 한 칸의 폭
 static float btnX(int i) { return L.w - (L.mg ? 12 : 0) - BTN * (3 - i); }
 static void drawCaption(Graphics &g) {   // 최소화, 최대화, 닫기
-    text(g, L"Drawing_Time", g_med, 11, PAD, 14, Color(255, 139, 149, 161));
+    if (g_update) {                      // 새 버전이 있으면 이름 자리에 다운로드 페이지를 여는 단추를 둔다
+        W s = L"새 버전 " + updateName() + L" 받기"; g_updateW = textW(g, s, g_med, 12) + 20; bool hot = g_hot == H_UPDATE;
+        box(g, PAD - 6, 9, g_updateW, 24, 12, hot ? BLUE : PALE); text(g, s, g_med, 12, PAD + 4, 13, hot ? Color(255, 255, 255, 255) : BLUE);
+    } else text(g, L"Drawing_Time", g_med, 11, PAD, 14, Color(255, 139, 149, 161));
     for (int i = 0; i < 3; i++) {
         float x = btnX(i), cx = floorf(x + BTN / 2), cy = 21; bool hot = g_hot == H_MIN + i; if (hot) box(g, x + 1, 7, BTN - 2, 28, 8, i == 2 ? Color(255, 232, 17, 35) : LINE);
         Pen p(hot && i == 2 ? Color(255, 255, 255, 255) : Color(255, 78, 89, 104), 1.2f);
@@ -385,6 +392,7 @@ static void drawWidget(Graphics &g, bool topOnly = false) {     // drawCard 위�
 static Hit hitTest(float x, float y, int &bar) {
     x -= L.mg; y -= L.mg; bar = -1; const float r = PAD + L.in; auto in = [](float v, float a, float b) { return v >= a && v < b; };
     if (in(y, 7, 35)) for (int i = 0; i < 3; i++) if (in(x, btnX(i), btnX(i) + BTN)) return (Hit)(H_MIN + i);
+    if (g_update && in(y, 9, 33) && in(x, PAD - 6, PAD - 6 + g_updateW)) return H_UPDATE;
     if (in(y, 36, 48 + CAP) && in(x, r - 22, r + 12)) return H_GEAR;
     if (in(y, L.box, L.box + 66) && in(x, PAD, r)) return x < PAD + L.in / 2 ? H_WEEK : H_MONTH;
     if (in(y, L.by0 - 20, L.by1 + 22) && in(x, L.x1, L.x1 + L.in)) { bar = min(bars() - 1, (int)((x - L.x1) / (L.in / bars()))); return H_BAR; }
@@ -591,8 +599,12 @@ static void taskButton(bool on) {
     if (g_task) ShowWindow(g_task, SW_SHOWMINNOACTIVE);
 }
 
+static bool openQuiet(const W &what) {
+    SHELLEXECUTEINFOW e{}; e.cbSize = sizeof e; e.fMask = SEE_MASK_FLAG_NO_UI; e.lpVerb = L"open"; e.lpFile = what.c_str(); e.nShow = SW_SHOWNORMAL; return ShellExecuteExW(&e);
+}
 #include "settings.h"
 #include "guide.h"
+#include "update.h"
 
 // ---- 트레이와 메뉴 ----
 static void tray(DWORD msg) {
@@ -611,6 +623,7 @@ static void updateQuote() {               // 체험 모드는 10초를 10분으�
 }
 static void menu() {
     POINT p; GetCursorPos(&p); HMENU m = CreatePopupMenu(); W other = g_other;
+    if (g_update) { AppendMenuW(m, 0, M_UPDATE, (L"새 버전 " + updateName() + L" 받기").c_str()); AppendMenuW(m, MF_SEPARATOR, 0, 0); }
     AppendMenuW(m, 0, M_NEXT, L"다음 명언");
     AppendMenuW(m, MF_SEPARATOR, 0, 0);
     if (!other.empty()) AppendMenuW(m, 0, M_ADDAPP, (L"그림 프로그램으로 추가: " + other).c_str());
@@ -620,6 +633,7 @@ static void menu() {
     SetForegroundWindow(g_wnd); int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, g_wnd, 0); DestroyMenu(m); g_hover = false; g_hot = H_NONE; g_hotBar = -1;    // 메뉴가 떠 있는 동안에는 벗어남 알림이 오지 않는다
     switch (c) {
     case M_NEXT: nextQuote(); break;
+    case M_UPDATE: openUpdate(); break;
     case M_ADDAPP: { g_other = other; addApp(); if (g_set) InvalidateRect(g_set, 0, FALSE); break; }
     case M_SETTINGS: openSettings(); break;
     case M_GUIDE: openGuide(); break;
@@ -693,10 +707,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (g_hot == H_MIN) hideBig(false);
         else if (g_hot == H_MAX) toggleMax();
         else if (g_hot == H_CLOSE) closeBig();
+        else if (g_hot == H_UPDATE) openUpdate();
         return 0; }
     case WM_RBUTTONUP: menu(); return 0;
     case WM_BIGCLOSE: closeBig(); return 0;
-    case WM_TRAY: if (l == WM_LBUTTONUP) raise(); else if (l == WM_RBUTTONUP) menu(); return 0;
+    case WM_TRAY: if (l == WM_LBUTTONUP) raise(); else if (l == WM_RBUTTONUP) menu(); else if (l == NIN_BALLOONUSERCLICK) openUpdate(); return 0;
+    case WM_UPDATE: onUpdate((int)w); return 0;
     case WM_DISPLAYCHANGE: relayout(); return 0;
     case WM_SETTINGCHANGE: if (w == SPI_SETWORKAREA && !press) relayout(); return 0;      // 작업 표시줄을 옮기거나 키운 경우
     case WM_QUERYENDSESSION: save(); return TRUE;
@@ -704,9 +720,6 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DESTROY: save(); taskButton(false); tray(NIM_DELETE); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
-}
-static bool openQuiet(const W &what) {
-    SHELLEXECUTEINFOW e{}; e.cbSize = sizeof e; e.fMask = SEE_MASK_FLAG_NO_UI; e.lpVerb = L"open"; e.lpFile = what.c_str(); e.nShow = SW_SHOWNORMAL; return ShellExecuteExW(&e);
 }
 static void openPaint() {                 // 이름만 넘기면 실행 파일 옆의 가짜 mspaint.exe가 먼저 열릴 수 있어 전체 경로로 연다
     wchar_t sys[MAX_PATH] = L"", loc[MAX_PATH] = L""; GetSystemDirectoryW(sys, MAX_PATH); SHGetFolderPathW(0, CSIDL_LOCAL_APPDATA, 0, 0, loc);
@@ -791,6 +804,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     const bool guide = !getNum(L"guideDone", 0); if (!g_demo) fixAutorun(); else if (!guide) openPaint();      // 안내가 있으면 그림판은 그 단계에서 연다
     applyCapture();
     updateQuote(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); order(true); tray(NIM_ADD); taskButton(getNum(L"taskbar", 1)); SetTimer(g_wnd, 1, 15, 0);
+    if (!g_demo) checkUpdate();
     if (guide) openGuide(fromZip() ? ST_UNZIP : ST_HELLO);
     MSG msg; while (GetMessageW(&msg, 0, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     return 0;

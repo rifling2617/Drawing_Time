@@ -1,7 +1,7 @@
 // 설정 창의 "앱 정보"와 "개발 기록". 실제로 있었던 변경만 적는다. 최신 버전이 위.
 #pragma once
 #include "dev.h"
-#define APP_VERSION L"v12"
+#define APP_VERSION L"v13"
 struct Entry { const wchar_t *head, *side; std::vector<const wchar_t *> lines; };
 
 static const std::vector<Entry> ABOUT = {
@@ -16,20 +16,28 @@ static const std::vector<Entry> ABOUT = {
         L"언어: C++17, Python(명언과 글꼴 준비)",
         L"화면: Win32 API, GDI+",
         L"펜 감지: Windows Raw Input, HID API",
+        L"업데이트 확인: WinHTTP, GitHub REST API",
         L"빌드: MinGW-w64(GCC)",
         L"시험: 자체 테스트 프로그램, Wine, xdotool",
         L"글꼴: Pretendard를 추려 이름을 바꾼 것(SIL OFL 1.1)",
         L"참고: Ghost Pen 개발 노트(와콤 신호 형식)" } },
+    { L"라이선스", L"", {
+        L"GPLv3로 공개한 자유 소프트웨어입니다. 누구나 쓰고, 고치고, 나눌 수 있습니다. 고친 앱을 나눌 때는 소스 코드도 같은 조건으로 공개해야 합니다. 보증은 없습니다.",
+        L"소스 코드: github.com/rifling2617/Drawing_Time" } },
     { L"개인정보", L"", {
-        L"날짜와 그린 시간(초)만 이 PC에 저장합니다. 화면, 그림, 키보드 입력, 펜 좌표는 기록하지 않으며 인터넷에 연결하지 않습니다." } },
+        L"날짜와 그린 시간(초)만 이 PC에 저장합니다. 화면, 그림, 키보드 입력, 펜 좌표는 기록하지 않으며, 기록을 인터넷으로 보내지 않습니다." } },
     { L"이 앱이 PC에서 하는 일", L"", {
         L"다른 프로그램을 쓰는 동안에도 태블릿 펜과 마우스 신호를 읽습니다. 마우스로 그은 시간은 그리는 도구로 [마우스]나 [둘 다]를 골랐을 때만 셉니다. 키보드 신호는 받지 않습니다.",
         L"맨 앞에 있는 프로그램의 파일 이름을 확인해 그림 프로그램인지 봅니다.",
         L"PC를 켤 때 자동으로 뜨는 것과 방송 화면에서 숨기는 것은 직접 켰을 때만 합니다.",
+        L"켤 때 한 번 GitHub(api.github.com)에 연결해 최신 버전 번호를 확인합니다. 보내는 것은 앱 이름뿐이고, 모든 인터넷 연결처럼 IP 주소는 GitHub에 보입니다. 새 버전은 알리기만 하고 자동으로 받거나 설치하지 않습니다.",
         L"관리자 권한을 쓰지 않습니다." } },
 };
 
 static const std::vector<Entry> HISTORY = {
+    { L"v13", L"2026-12-27", {
+        L"켤 때 새 버전이 있는지 확인하고, 있으면 큰 창과 Windows 알림으로 알림. 누르면 다운로드 페이지가 열림",
+        L"소스 코드를 GPLv3 라이선스로 공개" } },
     { L"v12", L"2026-12-27", {
         L"그림 프로그램을 막 켰을 때 작은 시간 창이 가끔 뒤에 가려지던 문제를 고침(v11에서 생긴 문제)" } },
     { L"v11", L"2026-12-26", {

@@ -1,7 +1,15 @@
-# Drawing_Time v12 (v1 이름: 그린시간)
+# Drawing_Time
+
+PC로 그림을 그리는 분을 위한 Windows용 작업 시간 앱입니다. 그림 프로그램에서 실제로 긋는 동안에만 시간이 오르고, 떼면 멈춥니다. 오늘, 이번 주, 이번 달에 그린 시간을 바탕화면에 보여 줍니다.
+
+- 다운로드: [Releases](https://github.com/rifling2617/Drawing_Time/releases/latest)
+- 개인정보: 날짜와 그린 시간만 내 PC에 저장합니다. 켤 때 한 번 GitHub에서 최신 버전 번호를 확인하며, 기록은 보내지 않습니다.
+- 라이선스: 앱 코드는 [GPLv3](LICENSE) 또는 그 이후 버전(Copyright (C) 2026 Taebit). `src/Medium.ttf`와 `src/Bold.ttf`는 Pretendard를 추린 글꼴로 [SIL OFL 1.1](src/FONT_LICENSE.txt)을 따릅니다. 명언의 출처는 [QUOTES.md](src/QUOTES.md)에 있습니다.
+
+# 개발 메모 (v13, v1 이름: 그린시간)
 
 - 빌드: `src/build.sh [출력 폴더]` (mingw-w64, C++17, Win32와 GDI+). 단위 테스트 포함
-- `core.h` 시간 계산과 움직임 판정, `main.cpp` 입력, 화면, 저장, `guide.h` 첫 실행 안내와 테스트 결과 파일, `dev.h` 개발자 이름, `settings.h` 설정 창, `about.h` 앱 정보와 개발 기록, `quotes.txt` 명언 원본(`quotes.py`가 `quotes.h`와 `QUOTES.md`를 만듦)
+- `core.h` 시간 계산과 움직임 판정, `main.cpp` 입력, 화면, 저장, `guide.h` 첫 실행 안내와 테스트 결과 파일, `dev.h` 개발자 이름, `settings.h` 설정 창, `about.h` 앱 정보와 개발 기록, `update.h` 업데이트 확인, `quotes.txt` 명언 원본(`quotes.py`가 `quotes.h`와 `QUOTES.md`를 만듦)
 - 실행 파일 이름에 "demo"가 있거나 `--demo`를 주면 체험 모드. 체험은 마우스 드래그를 펜으로 센다
 - `-DSHOT` 빌드에 `--demo --shot`을 주면 화면을 PNG로 저장
 - 글꼴: Pretendard(OFL 1.1)를 추려 DrawTime이라는 이름으로 넣음. `font.py`, `FONT_LICENSE.txt`
@@ -20,6 +28,7 @@ v5: 마우스를 떼면 시간이 그대로 멈춤, 누른 채 가만히 있으�
 v6: `20261224_Drawing_Time_Test_Report_v1.md` 참고
 v7: Unit 31, Integration 40, 첫 실행 안내 E2E 14, 기존 Smoke, E2E, Regression 23개와 Performance, Security 통과. `guide_e2e.sh`가 안내를 처음부터 끝까지 마우스로 따라간다. 배포용 그림 안내는 `start_here.html`을 화면 캡처한 것
 v8: 자동 실행을 사용자가 켤 때만 등록. 결과는 `20261225_Drawing_Time_Security_Report_v1.md` 참고
+v13: 켤 때 GitHub에서 최신 버전 확인(`update.h`). 릴리스 태그는 `v14`처럼 v와 숫자만 쓰고, 그래야 앱이 새 버전으로 알아본다. 시험은 `update_e2e.sh`. 라이선스를 GPLv3로 정함
 v12: v11에서 생긴 작은 시간 창 가려짐 수정. 창 순서(GetWindow)를 보고 올릴지 정하지 말 것. 결과는 `20261227_Drawing_Time_Test_Report_v3.md`
 v11: 최적화와 버그 4가지 수정. `paint(false)`는 초마다 바뀌는 곳만 그린다(그 범위 밖을 초마다 바꾸면 `rest` 비교에 넣을 것). 속도 비교는 `bench.sh`. 결과는 `20261226_Drawing_Time_Optimization_Report_v1.md`
 v10: 아이콘을 시안 2번(스톱워치와 선)으로 교체(사용자 선택). 원본은 `src/icon/`. 7종 테스트 다시 통과

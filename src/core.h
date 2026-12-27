@@ -103,6 +103,13 @@ struct Motion {
     }
 };
 
+// ---- GitHub의 최신 릴리스 답에서 버전 번호를 읽는다. "v13" 형식이 아니면 0 ----
+// 문자열 값 안의 따옴표는 \"로 적히므로 "tag_name"은 진짜 항목 이름에만 맞는다
+inline int latestVersion(const std::string &json) {
+    size_t p = json.find("\"tag_name\""); int v = 0, end = 0; if (p == std::string::npos) return 0;
+    return sscanf(json.c_str() + p + 10, " : \"v%5d%n", &v, &end) == 1 && end && json[p + 10 + end] == '"' && v > 0 ? v : 0;
+}
+
 // ---- 명언 순서: 날마다 새로 섞고, 10분마다 다음 것. 한 바퀴를 다 돌기 전에는 겹치지 않는다 ----
 const int QUOTE_MIN = 10;
 inline void quoteOrder(int day, int round, int n, int *out) {

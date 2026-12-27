@@ -149,7 +149,7 @@ static void drawGuide(Graphics &g) {
     if (g_gStep == ST_HELLO) {
         text(g, L"반가워요!", g_bold, 28, GP, y, INK); y = para(g, L"Drawing_Time은 진짜 그린 시간만 재서 보여 주는 앱이에요.", y + 54, 0, 17, INK) + 6;
         y = para(g, L"2분이면 준비가 끝나요. 화면에 나오는 대로 하나씩만 따라 해 주세요.", y) + 22;
-        y = check(g, true, L"시작 버튼도, 정지 버튼도 없어요. 그으면 오르고, 떼면 멈춰요.", y); y = check(g, true, L"그림, 화면, 키보드 입력은 기록하지 않아요.", y); y = check(g, true, L"인터넷에 연결하지 않아요. 기록은 이 PC에만 남아요.", y);
+        y = check(g, true, L"시작 버튼도, 정지 버튼도 없어요. 그으면 오르고, 떼면 멈춰요.", y); y = check(g, true, L"그림, 화면, 키보드 입력은 기록하지 않아요.", y); y = check(g, true, L"기록은 이 PC에만 남고, 어디에도 보내지 않아요.", y);
         if (g_demo) para(g, L"지금은 체험판이라 펜 대신 마우스로 해 볼 수 있어요.", y + 10, 0, 13, BLUE);
         next = L"시작하기";
     } else if (g_gStep == ST_INPUT) {
