@@ -59,5 +59,7 @@ int main() {
       for (int day = d; day < d + 400; day++) { std::set<int> seen;
         for (int s = 0; s < 144; s++) { int q = quoteAt(day, s, n); if (s < n) uniq &= seen.insert(q).second; adj &= q != prev && q >= 0 && q < n; prev = q; same += s < n && q == quoteAt(day + 1, s, n); } }
       stable = quoteAt(d, 77, n) == quoteAt(d, 77, n);
-      ok("명언 100개 이상", n >= 100); ok("한 바퀴 안에서 겹치지 않음(400일)", uniq); ok("같은 명언이 이어지지 않음", adj); ok("다시 켜도 같은 순서", stable); ok("날마다 순서가 다름", same < 400 * n / 50); }
+      ok("명언 100개 이상", n >= 100); ok("한 바퀴 안에서 겹치지 않음(400일)", uniq); ok("같은 명언이 이어지지 않음", adj); ok("다시 켜도 같은 순서", stable); { bool good = true; for (int m : QUOTE_MINS) { int p = -1; for (int day = d; day < d + 400; day++) for (int s = 0; s < DAY_MIN / m; s++) { int q = quoteAt(day, s, n, m); good &= q >= 0 && q < n && q != p; p = q; } } ok("어떤 간격을 골라도 바뀔 때마다 다른 명언(400일)", good);
+        std::set<int> yr; for (int day = d; day < d + 2 * n; day++) yr.insert(quoteAt(day, 0, n, DAY_MIN)); ok("하루에 하나씩이어도 모든 명언이 나옴", (int)yr.size() == n); ok("이상한 간격 값은 10분", quoteMin(0) == 10 && quoteMin(45) == 10 && quoteMin(DAY_MIN) == DAY_MIN && quoteMin(4000000000u) == 10); }
+      ok("날마다 순서가 다름", same < 400 * n / 50); }
     printf("실패 %d\n", fails); return fails != 0; }

@@ -34,7 +34,7 @@ static W reportText() {
     wchar_t b[256]; W s = L"Drawing_Time 테스트 결과\r\n이 파일에는 아래에 보이는 내용만 들어 있습니다. 그림, 화면, 창 제목, 이름은 없습니다.\r\n\r\n"; int y, m, d; civil(g_day, y, m, d);
     auto yes = [](DWORD v) { return v == 1 ? L"성공" : v == 2 ? L"안 됨" : L"아직"; };
     swprintf(b, 256, L"앱 버전: %ls%ls\r\n만든 날: %04d-%02d-%02d\r\nWindows 빌드: %lu\r\n화면 배율: %d%%, 모니터 %d대\r\n\r\n", APP_VERSION, g_demo ? L" (체험판)" : L"", y, m, d, winBuild(), (int)(g_scale * 100 + .5f), GetSystemMetrics(SM_CMONITORS)); s += b;
-    swprintf(b, 256, L"[처음 안내 결과]\r\n그리는 도구: %ls\r\n태블릿 찾기: %ls\r\n펜으로 긋기: %ls\r\n그림 프로그램에서 긋기: %ls\r\n방송 화면에서 숨기기: %ls\r\n뗀 뒤 멈추기까지: %d초\r\n\r\n", g_input == IN_PEN ? L"태블릿 펜" : g_input == IN_MOUSE ? L"마우스" : L"둘 다", yes(getNum(L"gTablet", 0)), yes(getNum(L"gPen", 0)), yes(getNum(L"gApp", 0)), getNum(L"hideCapture", 0) ? L"켬" : L"끔", idleNow()); s += b;
+    swprintf(b, 256, L"[처음 안내 결과]\r\n그리는 도구: %ls\r\n태블릿 찾기: %ls\r\n펜으로 긋기: %ls\r\n그림 프로그램에서 긋기: %ls\r\n방송 화면에서 숨기기: %ls\r\n뗀 뒤 타이머가 계속 가는 시간: %d초\r\n\r\n", g_input == IN_PEN ? L"태블릿 펜" : g_input == IN_MOUSE ? L"마우스" : L"둘 다", yes(getNum(L"gTablet", 0)), yes(getNum(L"gPen", 0)), yes(getNum(L"gApp", 0)), getNum(L"hideCapture", 0) ? L"켬" : L"끔", idleNow()); s += b;
     s += L"[태블릿 신호] 앱을 켠 뒤 지금까지\r\n"; int n = 0;
     UINT c = 0; GetRawInputDeviceList(0, &c, sizeof(RAWINPUTDEVICELIST)); c += 8; std::vector<RAWINPUTDEVICELIST> l(c); UINT got = GetRawInputDeviceList(l.data(), &c, sizeof l[0]);
     for (UINT i = 0; got != (UINT)-1 && i < got; i++) {
@@ -54,12 +54,20 @@ static bool writeReport(const W &path) {
     std::string s = "\xEF\xBB\xBF" + utf8(reportText()); DWORD n = 0; HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0); if (f == INVALID_HANDLE_VALUE) return false;
     bool ok = WriteFile(f, s.data(), (DWORD)s.size(), &n, 0) && n == s.size(); CloseHandle(f); return ok;
 }
-#define ISSUES L"github.com/rifling2617/Drawing_Time/issues"
+static bool copyMail() {
+    const wchar_t a[] = DEV_MAIL; HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, sizeof a); if (!m) return false; memcpy(GlobalLock(m), a, sizeof a); GlobalUnlock(m);
+    if (!OpenClipboard(g_wnd)) { GlobalFree(m); return false; }
+    EmptyClipboard(); bool ok = SetClipboardData(CF_UNICODETEXT, m); CloseClipboard(); if (!ok) GlobalFree(m); return ok;
+}
+static void sendMail(HWND owner) {         // 새 메일 창만 연다. 제목은 "Drawing_Time v16 의견"
+    if (openQuiet(L"mailto:" DEV_MAIL L"?subject=Drawing_Time%20" APP_VERSION L"%20%EC%9D%98%EA%B2%AC")) return;
+    bool ok = copyMail(); MessageBoxW(owner, ok ? L"메일 프로그램을 열지 못해 주소를 대신 복사했습니다. 쓰시는 메일에서 받는 사람 칸에 붙여 넣어 주세요.\n\n" DEV_MAIL : L"메일 프로그램을 열지 못했습니다. 쓰시는 메일에서 이 주소로 보내 주세요.\n\n" DEV_MAIL, L"Drawing_Time", MB_ICONINFORMATION);
+}
 static void makeReport(HWND owner) {
     wchar_t p[MAX_PATH] = L"", win[MAX_PATH] = L"", b[64]; SHGetFolderPathW(0, CSIDL_DESKTOPDIRECTORY, 0, 0, p); SYSTEMTIME t; GetLocalTime(&t);
     swprintf(b, 64, L"\\Drawing_Time_Report_%04d%02d%02d_%02d%02d%02d.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); W path = W(p) + b;
-    if (!*p || !writeReport(path)) { MessageBoxW(owner, L"바탕화면에 파일을 만들지 못했습니다. 이 화면을 찍어 GitHub Issues에 올려 주세요.\n" ISSUES, L"Drawing_Time", MB_ICONWARNING); return; }
-    MessageBoxW(owner, (L"바탕화면에 파일을 만들었습니다.\n\n" + W(b + 1) + L"\n\n문제를 알리려면 파일을 열어 내용을 확인한 뒤 GitHub Issues에 올려 주세요. 누구나 볼 수 있는 곳입니다.\n" ISSUES L"\n\n자동으로 보내지지는 않습니다.").c_str(), L"Drawing_Time", MB_ICONINFORMATION);
+    if (!*p || !writeReport(path)) { MessageBoxW(owner, L"바탕화면에 파일을 만들지 못했습니다. 이 화면을 찍어 메일로 보내 주세요.\n" DEV_MAIL, L"Drawing_Time", MB_ICONWARNING); return; }
+    MessageBoxW(owner, (L"바탕화면에 파일을 만들었습니다.\n\n" + W(b + 1) + L"\n\n문제를 알리려면 파일을 열어 내용을 확인한 뒤 메일에 붙여 보내 주세요.\n" DEV_MAIL L"\n\n자동으로 보내지지는 않습니다.").c_str(), L"Drawing_Time", MB_ICONINFORMATION);
     GetWindowsDirectoryW(win, MAX_PATH); ShellExecuteW(0, L"open", (W(win) + L"\\explorer.exe").c_str(), (L"/select,\"" + path + L"\"").c_str(), 0, SW_SHOWNORMAL);
 }
 
@@ -192,7 +200,7 @@ static void drawGuide(Graphics &g) {
         if (!g_demo) y = gToggle(g, y, L"PC를 켜면 자동으로 띄우기", fromZip() ? L"압축을 푼 뒤 다시 열면 켤 수 있어요." : L"켜 두면 매번 찾아서 열지 않아도 돼요. 꺼 두면 직접 열 때만 재요. 나중에 설정에서 바꿀 수 있어요.", G_AUTORUN, autorun());
         y = check(g, true, L"큰 창이 안 보이면 화면 맨 아래 작업 표시줄에서 빨간 스톱워치 아이콘을 눌러 주세요.", y); y = check(g, true, L"20분 그릴 때마다 \"목표 달성!\"이 떠요.", y);
         y = check(g, true, L"설정은 큰 창의 톱니바퀴예요. 이 안내도 거기서 다시 볼 수 있어요.", y) + 8; box(g, GP, y, GW - 2 * GP, 92, 16, PALE); y = para(g, L"문제가 있으면 알려 주세요", y + 12, g_bold, 14, BLUE, GP + 16);
-        para(g, L"톱니바퀴 > [테스트 결과 파일 만들기]를 누르면 바탕화면에 파일이 생기고, 알릴 곳(GitHub Issues)이 나와요.", y, 0, 13, INK, GP + 16, GW - 2 * GP - 32); next = L"끝내기";
+        para(g, L"톱니바퀴 > [테스트 결과 파일 만들기]를 누르면 바탕화면에 파일이 생기고, 보낼 메일 주소가 나와요.", y, 0, 13, INK, GP + 16, GW - 2 * GP - 32); next = L"끝내기";
     }
     float bw = GW - 2 * GP, bx = GP; if (g_gStep > ST_HELLO) { button(g, GP, GH - 86, 92, 52, L"이전", G_BACK, 0); bx += 102; bw -= 102; }
     if (help) button(g, bx, GH - 86, bw, 52, L"잘 안 돼요", G_HELP, 0); else button(g, bx, GH - 86, bw, 52, next, G_NEXT, 1);

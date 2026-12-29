@@ -11,7 +11,7 @@
 
 typedef int64_t i64;
 const i64 HOLD_MS = 300;             // 신호가 이만큼 끊기면 뗀 것으로 본다
-const int IDLE_S[] = { 0, 3, 10, 30 };   // 뗀 뒤 멈추기까지 고를 수 있는 초. 0은 떼는 즉시
+const int IDLE_S[] = { 0, 3, 10, 30 };   // 뗀 뒤 타이머가 계속 가는 시간으로 고를 수 있는 초. 0은 떼는 즉시
 const int IDLE_DEF = 10;             // 고르지 않은 사람의 기본값. 바꾸려면 여기만 고친다(IDLE_S 안의 값)
 const i64 GOAL_MS = 20 * 60000;      // 목표 간격: 20, 40, 60분...
 
@@ -57,7 +57,8 @@ struct Log {
     }
 };
 
-inline int idleSec(unsigned v) { for (int s : IDLE_S) if ((unsigned)s == v) return s; return IDLE_DEF; }     // 저장된 값이 이상하면 기본값
+template <int N> int pickOr(const int (&list)[N], unsigned v, int def) { for (int s : list) if ((unsigned)s == v) return s; return def; }
+inline int idleSec(unsigned v) { return pickOr(IDLE_S, v, IDLE_DEF); }     // 저장된 값이 이상하면 기본값
 
 // ---- 타이머: 그림 프로그램이 앞에 있고, 펜이 닿은 채 그리는 동안과 뗀 뒤 idle만큼 오른다 ----
 // 펜이 닿거나 떨어지는 신호가 올 때마다 그 순간까지의 시간을 더하므로, idle이 0이면 떼는 그 자리에서 멈춘다.
@@ -119,17 +120,19 @@ inline int latestVersion(const std::string &json) {
     return sscanf(json.c_str() + p + 10, " : \"v%5d%n", &v, &end) == 1 && end && json[p + 10 + end] == '"' && v > 0 ? v : 0;
 }
 
-// ---- 명언 순서: 날마다 새로 섞고, 10분마다 다음 것. 한 바퀴를 다 돌기 전에는 겹치지 않는다 ----
-const int QUOTE_MIN = 10;
+// ---- 명언 순서: 날마다 새로 섞고, 고른 시간마다 다음 것. 한 바퀴를 다 돌기 전에는 겹치지 않는다 ----
+const int DAY_MIN = 24 * 60, QUOTE_MINS[] = { 10, 30, 60, DAY_MIN }, QUOTE_DEF = 10;      // 고를 수 있는 분과 기본값
+inline int quoteMin(unsigned v) { return pickOr(QUOTE_MINS, v, QUOTE_DEF); }
 inline void quoteOrder(int day, int round, int n, int *out) {
     uint64_t s = (uint64_t)(uint32_t)day * 1000003u + (uint32_t)round;
     auto rnd = [&s]() { s += 0x9E3779B97F4A7C15ull; uint64_t z = s; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return z ^ (z >> 31); };
     for (int i = 0; i < n; i++) out[i] = i;
     for (int i = n - 1; i > 0; i--) { int j = (int)(rnd() % (uint64_t)(i + 1)), t = out[i]; out[i] = out[j]; out[j] = t; }
 }
-inline int quoteAt(int day, int slot, int n) {       // slot: 그날 0시부터 10분 단위 번호
+inline int quoteAt(int day, int slot, int n, int every = QUOTE_DEF) {       // slot: 그날 0시부터 every분 단위 번호
+    if (every >= DAY_MIN) { slot += day; day = -1; }      // 하루에 하나면 날짜를 번호로 삼아 한 바퀴를 이어서 돈다
     std::vector<int> a(n), b(n); quoteOrder(day, slot / n, n, a.data());
-    const int last = 24 * 60 / QUOTE_MIN - 1; int pd = slot >= n ? day : day - 1, ps = slot >= n ? slot / n * n - 1 : last;
+    const int last = DAY_MIN / every - 1; int pd = slot >= n ? day : day - 1, ps = slot >= n ? slot / n * n - 1 : last;
     quoteOrder(pd, ps / n, n, b.data());             // 바퀴나 날짜가 바뀌는 순간 같은 명언이 이어지지 않게 한다
     if (a[0] == b[ps % n]) { int t = a[0]; a[0] = a[1]; a[1] = t; }
     return a[slot % n];

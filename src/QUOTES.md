@@ -180,7 +180,7 @@
    https://standardebooks.org/ebooks/seneca/moral-letters-to-lucilius/richard-m-gummere/text/letter-1 (세네카 편지 1)
 89. 오늘의 일을 붙잡아라. 그러면 내일에 덜 기대게 된다. (세네카)
    https://standardebooks.org/ebooks/seneca/moral-letters-to-lucilius/richard-m-gummere/text/letter-1 (세네카 편지 1)
-90. 나는 사람의 일을 하러 일어난다. (마르쿠스 아우렐리우스, 일어나기 싫은 아침에)
+90. 나는 사람의 일을 하러 일어난다. (마르쿠스 아우렐리우스, 새벽에)
    https://standardebooks.org/ebooks/marcus-aurelius/meditations/george-long/text/single-page (명상록 5.1)
 91. 길을 막던 것이 오히려 그 길을 가도록 돕는다. (마르쿠스 아우렐리우스)
    https://classics.mit.edu/Antoninus/meditations.5.five.html (명상록 5.20)

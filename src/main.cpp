@@ -122,7 +122,7 @@ static int g_input = IN_PEN;             // 설정값 "input". 체험판은 항�
 static bool mouseOn() { return g_demo || g_input != IN_PEN; }
 static bool penOn() { return g_demo || g_input != IN_MOUSE; }
 static int idleNow() { return (int)(g_track.idle / 1000); }
-static void setIdle(int s) { g_track.idle = s * 1000LL; setNum(L"idle", s); }         // 뗀 뒤 멈추기까지. 설정값 "idle"(초)은 직접 고를 때만 저장한다
+static void setIdle(int s) { g_track.idle = s * 1000LL; setNum(L"idle", s); }         // 뗀 뒤 타이머가 계속 가는 시간. 설정값 "idle"(초)은 직접 고를 때만 저장한다
 static bool noTablet() { return !mouseOn() && !g_tablet; }
 
 // ---- 펜 입력 ----
@@ -299,14 +299,16 @@ static void layout() {
     L.z = z; L.mg = mg; L.w = w / z - 2 * mg; L.h = h / z - 2 * mg; L.in = wide ? (L.w - 2 * PAD - 32) / 2 : L.w - 2 * PAD; L.x1 = wide ? PAD + L.in + 32 : PAD;
     L.quote = L.h - PAD - QUOTE_H; L.box = wide ? L.h - PAD - 66 : 154 + CAP; L.by0 = wide ? 84.f : 262 + CAP; L.by1 = L.quote - 36;
 }
-static bool g_month; static int g_quote, g_skip; static i64 g_quoteT = -10000;
+static bool g_month; static int g_quote, g_skip, g_quoteMin = QUOTE_DEF; static i64 g_quoteT = -10000;
 static i64 g_intro, g_chart, g_roll = -10000; static W g_heroCur, g_heroPrev; static Hit g_hot; static int g_hotBar = -1; static bool g_hover;
+static void setQuoteMin(int m) { g_quoteMin = m; setNum(L"quoteMin", m); }      // 설정값 "quoteMin"(분)은 직접 고를 때만 저장한다
 static float winW() { return L.w + 2 * L.mg; }
 static float winH() { return L.h + 2 * L.mg; }
 static int bars() { return g_month ? monthDays(g_day) : 7; }
 static int firstDay() { return g_month ? monthStart(g_day) : weekStart(g_day); }
 static void barRect(int i, float &x, float &w) { float slot = L.in / bars(); w = g_month ? slot - 2 : min(40.f, slot * .57f); x = L.x1 + slot * i + (slot - w) / 2; }
 
+static const wchar_t *QUOTE_HINT = L"누르면 바뀝니다";
 static void drawTabletIcon(Graphics &g, float cx, float cy, Color c) {
     GraphicsPath p; rrect(p, cx - 34, cy - 20, 60, 42, 7); Pen n(c, 3); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawPath(&n, &p); box(g, cx - 27, cy - 5, 4, 12, 2, c);
     PointF v[4] = { PointF(cx - 12, cy + 9), PointF(cx - 4, cy - 1), PointF(cx + 1, cy + 8), PointF(cx + 9, cy + 1) }; g.DrawCurve(&n, v, 4); Pen t(c, 5); t.SetStartCap(LineCapRound); t.SetEndCap(LineCapTriangle); g.DrawLine(&t, cx + 34, cy - 28, cx + 13, cy - 3);
@@ -389,7 +391,7 @@ static void drawWidget(Graphics &g, bool topOnly = false) {     // drawCard 위�
     // 명언
     box(g, L.x1, L.quote, L.in, QUOTE_H, 16, g_hot == H_QUOTE ? Color(255, 234, 237, 240) : LINE); const Quote &q = QUOTES[g_quote]; float a = ease(prog(g_quoteT, 500));
     auto l = wrap(g, q.text, g_med, 14, L.in - 32); for (size_t i = 0; i < l.size(); i++) text(g, l[i], g_med, 14, L.x1 + 16, L.quote + 14 + i * 21 + 6 * (1 - a), fade(INK, a));
-    text(g, q.who, g_med, 11, L.x1 + 16, L.quote + QUOTE_H - 26, fade(SUB, a));
+    text(g, q.who, g_med, 11, L.x1 + 16, L.quote + QUOTE_H - 26, fade(SUB, a)); text(g, QUOTE_HINT, g_med, 11, L.x1 + L.in - 16, L.quote + QUOTE_H - 26, BLUE, 2);
 }
 static Hit hitTest(float x, float y, int &bar) {
     x -= L.mg; y -= L.mg; bar = -1; const float r = PAD + L.in; auto in = [](float v, float a, float b) { return v >= a && v < b; };
@@ -615,12 +617,14 @@ static void tray(DWORD msg) {
 }
 static void relayout() { loadPos(); paint(); }       // 해상도가 잠깐 낮아졌다 돌아와도 저장해 둔 크기와 위치로 되돌린다
 static void nextQuote() { g_skip++; g_quoteT = -10000; }
-static void updateQuote() {               // 체험 모드는 10초를 10분으로 친다. 눌러서 넘긴 만큼은 다음 교체 때 되돌린다
-    static int cur = -1; static i64 t0 = now(); SYSTEMTIME s; GetLocalTime(&s); const int n = ARRAYSIZE(QUOTES), perDay = 24 * 60 / QUOTE_MIN;
-    int slot = g_demo ? (int)((now() - t0) / (QUOTE_MIN * 60000 / DEMO_SPEED) % perDay) : (s.wHour * 60 + s.wMinute) / QUOTE_MIN, key = g_day * perDay + slot;
-    if (key != cur) { cur = key; g_skip = 0; }
-    static int lk = -1, ls = -1, lq; if (lk != key || ls != g_skip) { lk = key; ls = g_skip; lq = quoteAt(g_day, (slot + g_skip) % perDay, n); }      // 순서를 섞는 계산은 바뀔 때만
-    int q = lq; if (q != g_quote || g_quoteT < 0) { g_quote = q; g_quoteT = now(); }
+static void updateQuote() {               // 체험 모드는 10초를 10분으로 친다
+    static int cur = -1, every, skip, q; static i64 t0 = now(); SYSTEMTIME s; GetLocalTime(&s); const int n = ARRAYSIZE(QUOTES);
+    int slot = g_demo ? (int)((now() - t0) / (g_quoteMin * 60000 / DEMO_SPEED)) : (s.wHour * 60 + s.wMinute) / g_quoteMin, key = g_demo ? slot : g_day * (DAY_MIN / g_quoteMin) + slot;
+    if (key != cur || skip != g_skip || every != g_quoteMin) {      // 순서를 섞는 계산은 바뀔 때만
+        const bool first = cur < 0; q = quoteAt(g_day, slot + g_skip, n, g_quoteMin); if (!first && q == g_quote) q = quoteAt(g_day, slot + ++g_skip, n, g_quoteMin);      // 바뀔 때가 되면 반드시 다른 명언이 나오게 한다
+        cur = key; skip = g_skip; every = g_quoteMin;
+    }
+    if (q != g_quote || g_quoteT < 0) { g_quote = q; g_quoteT = now(); }
 }
 static void resetPos() {                 // 큰 창은 처음 자리로, 작은 시간은 위 가운데로. 작은 시간을 꺼 두었으면 끈 채로 둔다
     defaultPos(); savePos(); paint(); g_custom = false; setNum(L"miniCustom", 0); if (g_miniPos < 5) setMini(0); setNum(L"miniLast", 0);
@@ -747,7 +751,7 @@ static void shots() {
     fprintf(f, "bad %d of %d\n", bad, (int)ARRAYSIZE(QUOTES)); fclose(f);
     g_scale = 3; g_track.counting = true; shot(L"m1.png", 240, MH, [](Graphics &g) { drawMini(g, 872000, miniW(g, 872000)); }); g_track.counting = false; shot(L"m2.png", 240, MH, [](Graphics &g) { drawMini(g, 45296000, miniW(g, 45296000)); });
     g_demo = g_tablet = false; shot(L"m3.png", 240, MH, [](Graphics &g) { drawMini(g, 0, miniW(g, 0)); }); for (bool u : { false, true }) { g_unlock = u; shot(u ? L"m6.png" : L"m5.png", 240, MH, [](Graphics &g) { float w = miniW(g, 4354000); drawMini(g, 4354000, w); g.TranslateTransform(w + 1 - BW - 2, 1); drawButtons(g); }); } g_unlock = false; g_scale = 2; shot(L"m4.png", winW(), winH(), drawAll); g_scale = 1; g_demo = g_tablet = true;
-    g_scale = 1.5f; g_demo = false; for (g_setTab = 0; g_setTab < 3; g_setTab++) { wchar_t n[16]; swprintf(n, 16, L"s%d.png", g_setTab); g_setY = 0; shot(n, SW, g_setTab ? 1300 : SH, [](Graphics &g) { drawSettings(g, g_setTab ? 1300 : SH); }); } g_scale = 1; g_demo = true;
+    g_scale = 1.5f; g_demo = false; g_setTab = 0; for (int k = 0; k < 3; k++) { wchar_t n[16]; swprintf(n, 16, L"t%d.png", k); g_setHot = S_INFO + k; g_input = k; g_setY = k ? 200.f : 0; shot(n, SW, SH, [](Graphics &g) { drawSettings(g, SH); }); } g_setHot = 0; g_input = IN_PEN; for (g_setTab = 0; g_setTab < 3; g_setTab++) { wchar_t n[16]; swprintf(n, 16, L"s%d.png", g_setTab); g_setY = 0; shot(n, SW, g_setTab ? 1300 : 960, [](Graphics &g) { drawSettings(g, g_setTab ? 1300 : 960); }); } g_scale = 1; g_demo = true;
     g_scale = g_gScale = 1; for (int v = 0; v < 14; v++) {
         static const int ST[] = { -1, ST_HELLO, ST_TABLET, ST_TABLET, ST_PEN, ST_PEN, ST_APP, ST_APP, ST_STREAM, ST_DONE, ST_PEN, ST_INPUT, ST_PEN, ST_TABLET }; g_input = v == 12 ? IN_MOUSE : v == 13 ? IN_BOTH : IN_PEN; g_demo = false; g_gStep = ST[v]; g_tablet = v != 2 && v != 13; g_gHelp = v == 10; g_other = v == 6 ? L"mypaint.exe" : L""; g_appSeen = v == 7; g_appBase = g_log.day(g_day) - (v == 7 ? 4200 : 0); g_front = v == 7;
         g_pracMs = v == 5 ? 3400 : 0; g_liftOk = v == 5; g_inkMs = v == 4 ? 3000 : 0; g_ink.clear(); if (v == 5) { g_ink.push_back({}); for (int i = 0; i < 90; i++) g_ink[0].push_back(PointF(90 + i * 3.3f, 320 + 45 * sinf(i * .25f))); }
@@ -786,7 +790,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
 #endif
     g_goal = g_log.day(g_day) / GOAL_MS; g_heroCur = g_heroPrev = hero(g_log.day(g_day)); g_month = getNum(L"month", 0); g_input = min((int)IN_BOTH, max(0, (int)getNum(L"input", IN_PEN)));
     g_track.idle = idleSec(getNum(L"idle", IDLE_DEF)) * 1000LL;
-    g_custom = getNum(L"miniCustom", 0); g_miniAt = { (LONG)getNum(L"miniX", 0), (LONG)getNum(L"miniY", 0) };
+    g_quoteMin = quoteMin(getNum(L"quoteMin", QUOTE_DEF)); g_custom = getNum(L"miniCustom", 0); g_miniAt = { (LONG)getNum(L"miniX", 0), (LONG)getNum(L"miniY", 0) };
     g_icon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = hi; c.hIcon = g_icon; c.lpszClassName = g_demo ? L"DrawTimeDemo" : L"DrawTime"; RegisterClassW(&c);
     WNDCLASSW tc{}; tc.lpfnWndProc = DefWindowProcW; tc.hInstance = hi; tc.lpszClassName = L"DrawTimeToast"; RegisterClassW(&tc);

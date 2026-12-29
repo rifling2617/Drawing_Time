@@ -1,12 +1,13 @@
 // 설정 창: 설정, 앱 정보, 개발 기록. main.cpp의 그리기 도구와 설정 함수를 쓴다.
 #pragma once
 #include "about.h"
-enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_INPUT = 30, S_IDLE = 40 };
+enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_MAIL, S_COPY, S_INPUT = 30, S_IDLE = 40, S_QUOTE = 50, S_INFO = 60 };
+static bool g_copied;                        // 방금 메일 주소를 복사했는지
 struct Spot { RectF r; int id; };
 static int g_setTab, g_setHot, g_setFocus = -1; static float g_setY, g_setMax; static std::vector<Spot> g_spots;
 const float SW = 440, SH = 664, SP = 24, STOP = 64;           // 창 크기, 여백, 탭 높이
 
-static bool canHide(); static void toggleCapture(HWND owner); static void openGuide(int step); static void makeReport(HWND owner);
+static void sendMail(HWND owner); static bool copyMail(); static bool canHide(); static void toggleCapture(HWND owner); static void openGuide(int step); static void makeReport(HWND owner);
 static void setMini(int pos) {                 // 끌 때 쓰던 위치를 기억해 두었다가 다시 켤 때 쓴다
     if (pos == 5) setUnlock(false);
     if (pos == 5 && g_miniPos != 5) setNum(L"miniLast", g_miniPos);
@@ -26,7 +27,30 @@ static float drawEntry(Graphics &g, const Entry &e, float y, bool bullet) {
     }
     return y + 18;
 }
-static float drawRow(Graphics &g, float y, const W &t, const W &d, int id, bool on) {
+// ---- i 아이콘과 설명 풍선(Tooltip): 마우스를 올리거나 Tab으로 고르면 나온다 ----
+enum { I_IDLE, I_MINI, I_CAPTURE };
+static const wchar_t *penName() { return !penOn() ? L"마우스를" : mouseOn() ? L"펜이나 마우스를" : L"펜을"; }
+static std::vector<W> infoText(int k) {
+    if (k == I_IDLE) return { W(penName()) + L" 떼도 타이머가 바로 멈추지 않고, 여기서 고른 시간만큼 더 갑니다. 생각하느라 잠깐 손을 뗀 시간도 작업으로 세기 위해서입니다.",
+        L"예: [10초]를 고르면, 떼고 10초 안에 다시 그을 때는 끊기지 않고 이어집니다. 10초가 지나면 멈추고, 다시 그으면 이어서 갑니다.",
+        L"[바로 멈춤]은 긋는 동안만 셉니다.", L"무엇을 골라도 그림 프로그램이 아닌 창으로 넘어가면 바로 멈춥니다." };
+    if (k == I_MINI) return { L"그림 프로그램을 쓰는 동안 화면 맨 위에 오늘 그린 시간이 작은 창으로 뜹니다. 클릭과 펜은 그대로 통과합니다.", L"작은 창의 자물쇠를 누르면 옮길 수 있고, X를 누르면 꺼집니다." };
+    return { L"켜면 OBS 같은 방송 프로그램이나 화면 녹화에 이 앱의 창이 나오지 않습니다. 내 모니터에는 그대로 보입니다." };
+}
+static void drawInfo(Graphics &g, const W &title, float y, int k) {      // 제목 오른쪽의 i
+    float cx = SP + textW(g, title, g_med, 15) + 16, cy = y + 10; bool hot = g_setHot == S_INFO + k; Color c = hot ? BLUE : Color(255, 107, 118, 132);
+    Pen p(c, 1.4f); g.DrawEllipse(&p, cx - 7.5f, cy - 7.5f, 15.f, 15.f); box(g, cx - 1, cy - 4.4f, 2, 2, 1, c); box(g, cx - .8f, cy - 1.2f, 1.6f, 5.4f, .8f, c); g_spots.push_back({ RectF(cx - 12, cy - 12, 24, 24), S_INFO + k });
+}
+static void drawTip(Graphics &g, float h) {
+    int id = g_setHot >= S_INFO ? g_setHot : g_setFocus >= 0 && g_setFocus < (int)g_spots.size() ? g_spots[g_setFocus].id : 0; if (id < S_INFO) return;
+    for (auto &s : g_spots) if (s.id == id) {
+        const float w = SW - 2 * SP, in = w - 32; std::vector<std::vector<W>> all; float th = 20; for (auto &t : infoText(id - S_INFO)) { all.push_back(wrap(g, t, g_med, 13, in)); th += all.back().size() * 20 + 6; }
+        float y = s.r.GetBottom() + 4; if (y + th > h - 8) y = max(8.f, s.r.Y - 4 - th); box(g, SP, y, w, th, 12, Color(255, 51, 61, 75)); y += 13;      // 아래가 좁으면 위에 띄운다
+        for (auto &p : all) { for (auto &l : p) { text(g, l, g_med, 13, SP + 16, y, Color(255, 255, 255, 255)); y += 20; } y += 6; } return;
+    }
+}
+static float drawRow(Graphics &g, float y, const W &t, const W &d, int id, bool on, int info = -1) {
+    if (info >= 0) drawInfo(g, t, y, info);
     text(g, t, g_med, 15, SP, y, INK); text(g, d, g_med, 12, SP, y + 23, SUB); drawToggle(g, SW - SP - 44, y + 6, on);
     g_spots.push_back({ RectF(SP - 8, y - 9, SW - 2 * SP + 16, 56), id }); return y + 66;
 }
@@ -44,18 +68,23 @@ static void drawSettings(Graphics &g, float h) {
             y += 46; if (g_input != IN_PEN) text(g, L"마우스는 그림 프로그램 안에서 왼쪽 버튼을 누른 채 그을 때만 셉니다.", g_med, 12, SP, y, SUB); y += g_input != IN_PEN ? 34 : 14;
         }
         {
-            const int n = ARRAYSIZE(IDLE_S); W name[n]; int sel = 0; for (int i = 0; i < n; i++) { name[i] = IDLE_S[i] ? std::to_wstring(IDLE_S[i]) + L"초" : L"바로"; if (IDLE_S[i] == idleNow()) sel = i; }
-            text(g, !penOn() ? L"마우스를 뗀 뒤 멈추기까지" : mouseOn() ? L"펜이나 마우스를 뗀 뒤 멈추기까지" : L"펜을 뗀 뒤 멈추기까지", g_med, 15, SP, y, INK); drawPick(g, y + 30, n, name, sel, S_IDLE);
-            text(g, idleNow() ? L"생각하는 시간도 이만큼 셉니다. 다른 창으로 가면 바로 멈춥니다." : L"떼는 순간 멈춥니다. 긋는 동안만 셉니다.", g_med, 12, SP, y + 76, SUB); y += 110;
+            const int n = ARRAYSIZE(IDLE_S); W name[n]; int sel = 0; for (int i = 0; i < n; i++) { name[i] = IDLE_S[i] ? std::to_wstring(IDLE_S[i]) + L"초" : L"바로 멈춤"; if (IDLE_S[i] == idleNow()) sel = i; }
+            W t = W(penName()) + L" 뗀 뒤 타이머가 계속 가는 시간"; text(g, t, g_med, 15, SP, y, INK); drawInfo(g, t, y, I_IDLE); drawPick(g, y + 30, n, name, sel, S_IDLE);
+            text(g, idleNow() ? W(penName()) + L" 떼도 " + std::to_wstring(idleNow()) + L"초 동안은 타이머가 가고, 그 뒤에 멈춥니다." : W(penName()) + L" 떼는 순간 타이머가 멈춥니다.", g_med, 12, SP, y + 76, SUB); y += 110;
         }
         y = drawRow(g, y, L"작업 표시줄에 표시", L"꺼도 알림 영역의 아이콘은 남습니다.", S_TASKBAR, g_task != 0);
         if (!g_demo) y = drawRow(g, y, L"PC를 켜면 자동으로 띄우기", L"로그인하면 바탕화면에 바로 나옵니다.", S_AUTORUN, autorun());
-        y = drawRow(g, y, L"그릴 때 작은 시간 표시", L"꺼도 시간은 계속 잽니다.", S_MINI, g_miniPos < 5);
+        y = drawRow(g, y, L"그릴 때 작은 시간 표시", L"꺼도 시간은 계속 잽니다.", S_MINI, g_miniPos < 5, I_MINI);
         if (g_miniPos < 5) {
             y -= 6; box(g, SP, y, SW - 2 * SP, 38, 10, g_unlock ? BLUE : g_custom ? PALE : g_setHot == S_MOVE ? Color(255, 234, 237, 240) : LINE);
             text(g, g_unlock ? L"원하는 곳으로 끌어 놓은 뒤 여기를 누르면 고정" : g_custom ? L"직접 옮긴 위치 사용 중. 다시 옮기기" : L"작은 시간을 마우스로 끌어서 옮기기", g_med, 13, SW / 2, y + 10, g_unlock ? Color(255, 255, 255, 255) : g_custom ? BLUE : INK, 1); g_spots.push_back({ RectF(SP, y, SW - 2 * SP, 38), S_MOVE }); y += 62;
         }
-        if (canHide()) y = drawRow(g, y, L"방송 화면에서 숨기기", L"내 화면에만 보입니다. 방송 전에 미리보기로 확인하세요.", S_CAPTURE, getNum(L"hideCapture", 0) != 0);
+        if (canHide()) y = drawRow(g, y, L"방송 화면에서 숨기기", L"내 화면에만 보입니다. 방송 전에 미리보기로 확인하세요.", S_CAPTURE, getNum(L"hideCapture", 0) != 0, I_CAPTURE);
+        {
+            const int n = ARRAYSIZE(QUOTE_MINS); W name[n]; int sel = 0; for (int i = 0; i < n; i++) { int m = QUOTE_MINS[i]; name[i] = m == DAY_MIN ? W(L"하루") : hm(m * 60000LL); if (m == g_quoteMin) sel = i; }
+            text(g, L"명언이 바뀌는 시간", g_med, 15, SP, y, INK); drawPick(g, y + 30, n, name, sel, S_QUOTE); text(g, L"큰 창의 명언 칸을 누르면 기다리지 않고 바로 바뀝니다.", g_med, 12, SP, y + 76, SUB); y += 110;
+        }
+        text(g, L"의견 보내기", g_med, 15, SP, y, INK); text(g, L"불편한 점이나 바라는 점을 메일로 알려 주세요. " DEV_MAIL, g_med, 12, SP, y + 23, SUB); { const W N[] = { L"메일 쓰기", g_copied ? L"복사했습니다" : L"주소 복사" }; drawPick(g, y + 50, 2, N, -1, S_MAIL); } y += 112;
         { float w = (SW - 2 * SP - 8) / 2; const wchar_t *N[] = { L"사용법 다시 보기", L"테스트 결과 파일 만들기" }; for (int i = 0; i < 2; i++) { float bx = SP + i * (w + 8); box(g, bx, y, w, 40, 12, g_setHot == S_GUIDE + i ? Color(255, 234, 237, 240) : LINE); text(g, N[i], g_med, 13, bx + w / 2, y + 11, INK, 1); g_spots.push_back({ RectF(bx, y, w, 40), S_GUIDE + i }); } y += 62; }
         W apps = getStr(L"apps"); std::replace(apps.begin(), apps.end(), L'|', L' ');
         text(g, L"직접 추가한 그림 프로그램", g_med, 15, SP, y, INK); y += 25;
@@ -75,23 +104,34 @@ static void drawSettings(Graphics &g, float h) {
     }
     g_spots.insert(g_spots.begin(), tabs.begin(), tabs.end());
     if (g_setMax > 0) { float th = thumbH(h); box(g, SW - 8, STOP + 4 + (h - STOP - th - 8) * g_setY / g_setMax, 4, th, 2, g_setDrag ? Color(255, 139, 149, 161) : Color(255, 209, 214, 219)); }
+    drawTip(g, h);
     if (g_setFocus >= 0 && g_setFocus < (int)g_spots.size()) { RectF r = g_spots[g_setFocus].r; GraphicsPath p; rrect(p, r.X, r.Y, r.Width, r.Height, 8); Pen pen(BLUE, 1.6f); g.DrawPath(&pen, &p); }
 }
 static int spotAt(float x, float y) { for (auto &s : g_spots) if ((y >= STOP || s.id < S_TASKBAR) && s.r.Contains(x, y)) return s.id; return 0; }
 static void setAct(int id) {
+    g_copied = false;
     if (id >= S_TAB && id < S_TAB + 3) { if (g_setTab != id - S_TAB) { g_setTab = id - S_TAB; g_setY = 0; } }
     else if (id == S_TASKBAR) { setNum(L"taskbar", !g_task); taskButton(!g_task); if (g_set) SetForegroundWindow(g_set); }
     else if (id == S_AUTORUN) toggleAutorun(g_set);
     else if (id == S_MINI) setMini(g_miniPos < 5 ? 5 : (int)min((DWORD)4, getNum(L"miniLast", 0)));
     else if (id == S_CAPTURE) toggleCapture(g_set);
     else if (id == S_GUIDE) openGuide(0);
+    else if (id == S_MAIL) sendMail(g_set);
+    else if (id == S_COPY) g_copied = copyMail();
     else if (id == S_REPORT) makeReport(g_set);
     else if (id == S_CLEARAPPS) setStr(L"apps", L"");
     else if (id == S_MOVE) { toggleUnlock(); tick(); }
     else if (id >= S_IDLE && id < S_IDLE + (int)ARRAYSIZE(IDLE_S)) setIdle(IDLE_S[id - S_IDLE]);
+    else if (id >= S_QUOTE && id < S_QUOTE + (int)ARRAYSIZE(QUOTE_MINS)) { setQuoteMin(QUOTE_MINS[id - S_QUOTE]); tick(); }
     else if (id >= S_INPUT && id < S_INPUT + 3) { setInput(id - S_INPUT); tick(); }
 }
 static void setScroll(float d) { g_setY = max(0.f, min(g_setMax, g_setY + d)); }
+static void showFocus(float h) {               // Tab으로 고른 것이 화면 밖이면 보이는 곳까지 스크롤한다
+    if (g_setFocus < 0 || g_setFocus >= (int)g_spots.size() || g_spots[g_setFocus].id < S_TASKBAR) return;
+    RectF r = g_spots[g_setFocus].r; float old = g_setY; if (r.Y < STOP + 8) setScroll(r.Y - STOP - 8); else if (r.GetBottom() > h - 8) setScroll(r.GetBottom() - h + 8);
+    for (auto &s : g_spots) if (s.id >= S_TASKBAR) s.r.Y += old - g_setY;      // 다시 그리기 전에 Tab을 또 눌러도 맞게 한다
+}
+static float clientH(HWND h) { RECT r; GetClientRect(h, &r); return r.bottom / g_scale; }
 static bool g_shift;                           // 이 앱의 창이 받은 키 메시지만으로 Shift+Tab을 구분한다. 키보드 상태를 따로 묻지 않는다
 static void trackShift(UINT m, WPARAM w) { if (m == WM_KILLFOCUS || m == WM_SETFOCUS) g_shift = false; else if (w == VK_SHIFT && (m == WM_KEYDOWN || m == WM_KEYUP)) g_shift = m == WM_KEYDOWN; }
 static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -106,7 +146,7 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_setDrag) {                       // 스크롤바를 끄는 중
             RECT r; GetClientRect(h, &r); float ch = r.bottom / g_scale, th = thumbH(ch); g_setY = max(0.f, min(g_setMax, (GET_Y_LPARAM(l) / g_scale - STOP - 4 - grab) / max(1.f, ch - STOP - th - 8) * g_setMax)); InvalidateRect(h, 0, FALSE); return 0;
         }
-        int k = spotAt(GET_X_LPARAM(l) / g_scale, GET_Y_LPARAM(l) / g_scale); SetCursor(LoadCursor(0, k ? IDC_HAND : IDC_ARROW));
+        int k = spotAt(GET_X_LPARAM(l) / g_scale, GET_Y_LPARAM(l) / g_scale); SetCursor(LoadCursor(0, k && k < S_INFO ? IDC_HAND : IDC_ARROW));
         if (k != g_setHot) { g_setHot = k; InvalidateRect(h, 0, FALSE); }
         TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); return 0; }
     case WM_LBUTTONUP: if (g_setDrag) ReleaseCapture(); return 0;
@@ -120,7 +160,7 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_KEYDOWN: {
         int n = (int)g_spots.size();
         if (w == VK_ESCAPE) { DestroyWindow(h); return 0; }
-        if (w == VK_TAB && n) g_setFocus = g_shift ? (g_setFocus <= 0 ? n - 1 : g_setFocus - 1) : (g_setFocus + 1) % n;
+        if (w == VK_TAB && n) { g_setFocus = g_shift ? (g_setFocus <= 0 ? n - 1 : g_setFocus - 1) : (g_setFocus + 1) % n; showFocus(clientH(h)); }
         else if ((w == VK_SPACE || w == VK_RETURN) && g_setFocus >= 0 && g_setFocus < n) setAct(g_spots[g_setFocus].id);
         else if (w == VK_LEFT || w == VK_RIGHT) { setAct(S_TAB + (g_setTab + (w == VK_RIGHT ? 1 : 2)) % 3); g_setFocus = -1; }
         else if (w == VK_DOWN || w == VK_UP) setScroll(w == VK_DOWN ? 40.f : -40.f);

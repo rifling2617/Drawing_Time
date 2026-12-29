@@ -6,6 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 text = lambda p: (root / p).read_text(encoding="utf-8")
 about = text("src/about.h")
+mail = re.search(r'#define DEV_MAIL L"([^"]+)"', text("src/dev.h"))[1]
 tag = re.search(r'#define APP_VERSION L"([^"]+)"', about)[1]
 if not re.fullmatch(r"v[0-9]+", tag): sys.exit(f"APP_VERSION은 v15 형식이어야 합니다: {tag}")      # 앱의 업데이트 확인이 이 형식만 알아본다
 if len(sys.argv) < 2: print(tag); sys.exit()
@@ -19,7 +20,7 @@ if not changes: sys.exit("개발 기록에 바뀐 점이 없습니다")
 out.mkdir(parents=True, exist_ok=True)
 subprocess.run(["sh", root / "src/build.sh", out / "build"], check=True)     # 단위 테스트가 실패하면 여기서 멈춘다
 
-readme = text("release/README.txt").replace("@VERSION@", tag).replace("\n", "\r\n")
+readme = text("release/README.txt").replace("@VERSION@", tag).replace("@MAIL@", mail).replace("\n", "\r\n")
 files = {
     "Drawing_Time.exe": (out / "build/Drawing_Time.exe").read_bytes(),
     "START_HERE.png": (root / "release/START_HERE.png").read_bytes(),
@@ -36,6 +37,6 @@ with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(info, data)
 
 sha = hashlib.sha256(target.read_bytes()).hexdigest()
-notes = text("release/NOTES.md").replace("@CHANGES@", "\n".join("- " + c for c in changes)).replace("@VERSION@", tag).replace("@SHA256@", sha)
+notes = text("release/NOTES.md").replace("@CHANGES@", "\n".join("- " + c for c in changes)).replace("@VERSION@", tag).replace("@MAIL@", mail).replace("@SHA256@", sha)
 (out / "notes.md").write_text(notes, encoding="utf-8")
 print(target, sha)

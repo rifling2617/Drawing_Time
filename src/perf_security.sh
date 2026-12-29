@@ -1,7 +1,7 @@
 #!/bin/bash
 # Performance, Security Test. 사용: perf_security.sh [실행 파일 폴더] [mspaint.exe] [wine 실행 스크립트]
 # 성능 값은 Wine과 가상 화면에서 잰 것이라 실제 Windows 값이 아니다. 버전끼리 비교할 때만 쓴다.
-V=$1; PAINT=$2; WINE=$3; T=$(mktemp -d); C=/tmp/wh/.wine/drive_c; export DISPLAY=:9; F=0
+HERE=$(cd "$(dirname "$0")" && pwd); V=$1; PAINT=$2; WINE=$3; T=$(mktemp -d); C=/tmp/wh/.wine/drive_c; export DISPLAY=:9; F=0
 z() { echo "Z:$(echo "$1" | tr / '\\')"; }
 ok() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; F=$((F+1)); fi; }
 kill_wine() { env -i HOME=/tmp/wh PATH=/usr/bin:/bin /usr/lib/wine/wineserver64 -k; sleep 1; }
@@ -27,7 +27,7 @@ ok "네트워크 DLL을 바로 연결하지 않음(업데이트 확인 때만 �
 ok "ASLR, DEP, High Entropy VA 켜짐" 'grep -q DYNAMIC_BASE <<<"$O" && grep -q NX_COMPAT <<<"$O" && grep -q HIGH_ENTROPY_VA <<<"$O"'
 ok "관리자 권한을 요구하지 않음" 'strings -a $V/Drawing_Time.exe | grep -q "level=\"asInvoker\""'
 ok "키보드 가로채기, 화면 캡처, 다른 프로세스 조작 함수 없음" '! grep -E "SetWindowsHookEx|GetAsyncKeyState|GetKeyState|GetKeyboardState|WriteProcessMemory|CreateRemoteThread|ReadProcessMemory" <<<"$O"'
-S=$( (strings -a $V/Drawing_Time.exe; strings -a -el $V/Drawing_Time.exe) )
+S=$( (strings -a $V/Drawing_Time.exe; strings -a -el $V/Drawing_Time.exe) ); MAIL=$(sed -n 's/^#define DEV_MAIL L"\(.*\)"/\1/p' "$HERE/dev.h"); ok "공개하기로 한 메일 주소가 들어 있음" '[ -n "$MAIL" ] && grep -qF "$MAIL" <<<"$S"'; S=$(sed "s|${MAIL//./\\.}||g" <<<"$S")      # 이 주소만 빼고 다른 이메일은 계속 잡는다
 ok "빌드 경로, 이메일, 키가 들어 있지 않음" '! grep -E "/tmp/|/home/|/root/|[A-Za-z0-9._]{3,}@[a-z0-9]+\.(com|net|kr)|(api|secret)[_-]?key|BEGIN .*PRIVATE" <<<"$S"'
 H=$(grep -oE "https?://[A-Za-z0-9.-]{2,}|[a-z0-9.-]+\.(com|net|org|io|kr)\b" <<<"$S" | sed "s|.*//||" | sort -u)      # 뒤의 둘은 manifest와 글꼴 라이선스 정보에 적힌 이름
 ok "적혀 있는 인터넷 주소는 GitHub뿐" 'grep -qx api.github.com <<<"$H" && ! grep -vE "^(.?api\.)?github\.com$|^schemas\.microsoft\.com$|^scripts\.sil\.org$" <<<"$H"'

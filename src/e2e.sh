@@ -44,7 +44,7 @@ import -window root $TMP/set0.png; click 100 30; import -window root $TMP/set1.p
 ok "앱 정보, 개발 기록, 스크롤이 서로 다른 화면" '! same set0 set1 && ! same set1 set2 && ! same set2 set3'
 xdotool key Escape; sleep .4; ok "Esc로 설정 창만 닫힘" '! has DrawTimeSettings && has DrawTimeDemo'
 sleep 1.5; xdotool mousemove 300 600 click 1; sleep 1; ok "그림판으로 돌아오면 작은 시간이 다시 뜸" 'seen "DrawTimeX top"'
-pick() { xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); set -- $1 $S; X=$2; Y=$(($5-664-($4-$2-440)/2)); click $1 135; import -window root $TMP/pick$1.png; xdotool key Escape; sleep .4; front; front; shown $ML $MT; }      # 뗀 뒤 멈추기까지 고르기
+pick() { xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); set -- $1 $S; X=$2; Y=$(($5-664-($4-$2-440)/2)); click $1 135; import -window root $TMP/pick$1.png; xdotool key Escape; sleep .4; front; front; shown $ML $MT; }      # 뗀 뒤 타이머가 가는 시간 고르기
 pick 170; ok "설정에서 [3초]를 고르면 저장됨" '[ "$(reg DrawTimeDemo idle)" = 0x3 ]'; front; front; shown $ML $MT; draw; sleep .5; shot i1 $MINI; sleep 1; shot i2 $MINI; sleep 2.2; shot i3 $MINI; sleep 1.5; shot i4 $MINI; ok "3초: 떼도 이어서 오르다가 3초 뒤 멈춤" '! same i1 i2 && ! same i2 i3 && same i3 i4'
 pick 270; ok "[10초]를 고르면 저장됨" '[ "$(reg DrawTimeDemo idle)" = 0xa ]'; front; front; shown $ML $MT; draw; sleep 5; shot j1 $MINI; sleep 1; shot j2 $MINI; sleep 5; shot j3 $MINI; sleep 1.5; shot j4 $MINI; ok "10초: 6초 뒤에도 오르고 11초 뒤에는 멈춤" '! same j1 j2 && same j3 j4'
 draw; sleep .5; shot k0 $BIG; xdotool mousemove $GEAR click 1; sleep .8; shot k1 $BIG; sleep 1.5; shot k2 $BIG; ok "기다리는 중에 다른 창으로 가면 바로 멈춤" '! same k0 k1 && same k1 k2'; xdotool key Escape; sleep .4; front; shot k3 $BIG; sleep 1.5; shot k4 $BIG; ok "돌아와도 다시 긋기 전에는 오르지 않음" 'same k3 k4'
@@ -64,6 +64,7 @@ K=$(Z); clickat $(btn 0); ok "최소화하면 큰 창만 사라지고 작업 표
 clickat $(btn 2); sleep .5; xdotool key Return; sleep .6; ok "닫으면 알림 영역에만 남고 계속 실행" '! has "DrawTimeDemo " && ! has DrawTimeTask && up Drawing_Time_Demo.exe'; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 1.5; big; ok "닫은 뒤에도 다시 열림" 'has "DrawTimeDemo " && has DrawTimeTask'
 kill_wine; for k in x y w h max placed miniCustom; do $WINE reg delete 'HKCU\Software\DrawTimeDemo' /v $k /f >/dev/null 2>&1; done; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; run "$(z $PAINT)"; sleep 6
 
+shot q1 240x100+1300+420; xdotool mousemove 1420 480 click 1; sleep 1; shot q2 240x100+1300+420; xdotool mousemove 1420 480 click 1; sleep 1; shot q3 240x100+1300+420; ok "명언 칸을 누를 때마다 명언이 바뀜" '! same q1 q2 && ! same q2 q3'
 echo "== Regression"
 xdotool mousemove 300 400 mousedown 1 mousemove 330 400; sleep .8; shot f $MINI; sleep .8; shot g $MINI; xdotool mouseup 1; ok "누른 채 가만히 있으면 멈춤" 'same f g'
 xdotool mousemove $GEAR click 1; sleep .5; xdotool key Escape; sleep .3; xdotool mousemove 300 600 click 1; sleep 9; ok "메뉴와 설정을 쓴 뒤에도 큰 창이 뒤로 감" '[ $(pos DrawTimeDemo) -gt $(pos Notepad) ]'
