@@ -33,6 +33,18 @@ int main() {
       s = t.advance(n + 3600000, true); ok("절전 뒤 한꺼번에 오르지 않음", s <= HOLD_MS); }
     { Tracker t; i64 n = 1000; run(t, n, 100, true, true); i64 s = t.contact(&t, false, n - 40, true); ok("늦게 읽은 뗀 신호가 시간을 되돌리거나 두 번 더하지 않음", s == 0 && !t.counting && t.contact(&t, true, n + 50, true) == 0 && t.advance(n + 60, true) == 10); }
     { Tracker t; int a, b; t.contact(&a, true, 1000, true); t.contact(&b, false, 1010, true); ok("다른 장치의 뗀 신호는 무시", t.counting); t.contact(&a, false, 1020, true); ok("닿은 장치가 떼면 멈춤", !t.counting); }
+    // ---- 뗀 뒤 멈추기까지(idle) ----
+    { Tracker t; t.idle = 10000; i64 n = 1000; run(t, n, 100, true, true); n += 50; t.contact(&t, false, n, true); ok("떼도 10초 동안은 작업중", t.counting); ok("뗀 뒤 딱 10초만 더함", run(t, n, 60000, false, true) == 10000 && !t.counting);
+      ok("한 번 멈추면 다시 그을 때까지 그대로", run(t, n, 60000, false, true) == 0); i64 s = t.contact(&t, true, n, true); ok("쉰 시간은 다시 그어도 더하지 않음", s == 0 && t.counting); }
+    { Tracker t; t.idle = 10000; i64 n = 1000, s = 0, a = n; for (int i = 0; i < 20; i++) { s += run(t, n, 500, true, true); n += 1; s += t.contact(&t, false, n, true); s += run(t, n, 7000, false, true); } ok("긋고 생각하고 긋기를 되풀이하면 끊기지 않고 셈", s >= n - a - 100 && s <= n - a && t.counting); }
+    { Tracker t; t.idle = 3000; i64 n = 1000; run(t, n, 100, true, true); t.contact(&t, false, n, true); i64 s = run(t, n, 2900, false, true); ok("3초를 고르면 3초만", s == 2900 && t.counting && run(t, n, 9000, false, true) == 100); }
+    { Tracker t; t.idle = 10000; i64 n = 1000; run(t, n, 100, true, true); t.contact(&t, false, n, true); run(t, n, 1000, false, true); ok("기다리는 중에 다른 창으로 가면 바로 멈춤", run(t, n, 100, false, false) == 0 && !t.counting); ok("돌아와도 다시 긋기 전에는 오르지 않음", run(t, n, 5000, false, true) == 0 && !t.counting); }
+    { Tracker t; t.idle = 10000; i64 n = 1000, s = 0; run(t, n, 100, true, true); for (int i = 0; i < 6000; i++) { n += 5; s += t.contact(&t, false, n, true); } ok("띄운 펜이 신호를 계속 보내도 늘어나지 않음", s == 10005 && !t.counting); }
+    { Tracker t; t.idle = 10000; i64 n = 1000; for (int i = 0; i < 100; i++) t.contact(&t, false, n += 100, true); ok("긋지 않고 띄우기만 하면 시작하지 않음", !t.counting && t.advance(n + 500, true) == 0); }
+    { Tracker t; t.idle = 10000; i64 n = 1000; run(t, n, 100, true, true); ok("뗀 신호 없이 끊겨도 마지막 신호부터 10초", run(t, n, 60000, false, true) == 10000 && !t.counting); }
+    { Tracker t; t.idle = 30000; i64 n = 1000; run(t, n, 100, true, true); t.contact(&t, false, n, true); ok("기다리다 절전해도 고른 시간까지만", t.advance(n + 3600000, true) == 30000 && !t.counting); }
+    { Tracker t; t.idle = 10000; i64 n = 1000; run(t, n, 1000, true, true); i64 up = n + 60, s = t.advance(n += 100, true); s += t.contact(&t, false, up, true); s += run(t, n, 60000, false, true); ok("늦게 읽은 뗀 신호는 실제로 뗀 때부터 셈", s == 60 + 10000); }
+    ok("고를 수 있는 시간과 기본값", idleSec(0) == 0 && idleSec(3) == 3 && idleSec(30) == 30 && idleSec(IDLE_DEF) == IDLE_DEF && IDLE_DEF == 10); ok("이상한 저장값은 기본값", idleSec(7) == IDLE_DEF && idleSec(4000000000u) == IDLE_DEF);
     { unsigned char r[21] = {0xDC, 0x1E, 0, 0x41}; bool on = wacomTip(r, 21) == 1; r[3] = 0x40; bool hover = wacomTip(r, 21) == 0; r[3] = 0; bool away = wacomTip(r, 21) == 0; r[1] = 0x10;
       ok("와콤 신호의 접촉, 띄움, 다른 형식 구분", on && hover && away && wacomTip(r, 21) == -1 && wacomTip(r, 10) == -1); }
     { Tracker t; i64 n = 1000; ok("그림 프로그램 밖에서 쓴 펜은 세지 않음", run(t, n, 20000, true, false) == 0 && run(t, n, 1000, false, true) == 0); }

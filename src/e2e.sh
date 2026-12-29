@@ -25,7 +25,7 @@ up() { ps -eo args | grep -q "^Z:.*$1"; }
 x86_64-w64-mingw32-gcc -mwindows -o $TMP/probe.exe "$HERE/probe.c"
 
 echo "== Smoke"; kill_wine; $WINE reg delete 'HKCU\Software\DrawTimeDemo' /f >/dev/null 2>&1
-for k in DrawTimeDemo DrawTime; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; done      # 안내는 guide_e2e.sh에서 따로 확인
+for k in DrawTimeDemo DrawTime; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; $WINE reg add "HKCU\\Software\\$k" /v idle /t REG_DWORD /d 0 /f >/dev/null 2>&1; done      # 떼면 바로 멈추는 설정으로 시작한다. 안내는 guide_e2e.sh에서 따로 확인
 run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; run "$(z $PAINT)"; sleep 6
 P=$(probe); ok "체험판이 켜지고 큰 창이 보임" 'grep -q " DrawTimeDemo" <<<"$P"'; ok "작업 표시줄용 창" 'grep -q " DrawTimeTask min" <<<"$P"'; ok "작은 시간이 맨 위" 'grep -q " DrawTimeX top" <<<"$P" && grep -q " DrawTimeMini top" <<<"$P"'; front; rect DrawTimeMini; ML=$L; MT=$T; MINI=130x26+$((L+2))+$((T+2)); front; rect DrawTimeX; ml=$ML; mt=$MT; bx=$((L+12-ml)); XB="$((R-12)) $((T+13))"; LB="$((L+12)) $((T+13))"; front
 
@@ -36,14 +36,19 @@ for i in 1 2 3 4 5 6; do draw 12; done; sleep .5; shot t 260x100+670+45; ok "20�
 sleep 4; xdotool mousemove $XB click 1; sleep .4; ok "X를 누르면 작은 창만 꺼짐" '! has DrawTimeX && has DrawTimeDemo'; ok "X 상태 저장" '[ "$(reg DrawTimeDemo mini)" = 0x5 ]'
 shot d $BIG; draw 30; sleep .4; shot e $BIG; ok "작은 창을 꺼도 시간은 오름" '! same d e'
 xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); ok "톱니바퀴가 설정 창을 엶" '[ -n "$S" ]'
-set -- $S; X=$1; Y=$(($4-560-($3-$1-440)/2)); click() { xdotool mousemove $((X+$1)) $((Y+$2)) click 1; sleep .4; }
-click 390 98; ok "작업 표시줄 표시 끄기" '! has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x0 ]'
-click 390 98; ok "작업 표시줄 표시 켜기" 'has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x1 ]'
-click 390 164; ok "작은 시간 다시 켜기" '[ "$(reg DrawTimeDemo mini)" = 0x0 ]'
+set -- $S; X=$1; Y=$(($4-664-($3-$1-440)/2)); click() { xdotool mousemove $((X+$1)) $((Y+$2)) click 1; sleep .4; }
+click 390 208; ok "작업 표시줄 표시 끄기" '! has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x0 ]'
+click 390 208; ok "작업 표시줄 표시 켜기" 'has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x1 ]'
+click 390 274; ok "작은 시간 다시 켜기" '[ "$(reg DrawTimeDemo mini)" = 0x0 ]'
 import -window root $TMP/set0.png; click 100 30; import -window root $TMP/set1.png; click 180 30; import -window root $TMP/set2.png; xdotool click 5 click 5 click 5; sleep .4; import -window root $TMP/set3.png
 ok "앱 정보, 개발 기록, 스크롤이 서로 다른 화면" '! same set0 set1 && ! same set1 set2 && ! same set2 set3'
 xdotool key Escape; sleep .4; ok "Esc로 설정 창만 닫힘" '! has DrawTimeSettings && has DrawTimeDemo'
 sleep 1.5; xdotool mousemove 300 600 click 1; sleep 1; ok "그림판으로 돌아오면 작은 시간이 다시 뜸" 'seen "DrawTimeX top"'
+pick() { xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); set -- $1 $S; X=$2; Y=$(($5-664-($4-$2-440)/2)); click $1 135; import -window root $TMP/pick$1.png; xdotool key Escape; sleep .4; front; front; shown $ML $MT; }      # 뗀 뒤 멈추기까지 고르기
+pick 170; ok "설정에서 [3초]를 고르면 저장됨" '[ "$(reg DrawTimeDemo idle)" = 0x3 ]'; front; front; shown $ML $MT; draw; sleep .5; shot i1 $MINI; sleep 1; shot i2 $MINI; sleep 2.2; shot i3 $MINI; sleep 1.5; shot i4 $MINI; ok "3초: 떼도 이어서 오르다가 3초 뒤 멈춤" '! same i1 i2 && ! same i2 i3 && same i3 i4'
+pick 270; ok "[10초]를 고르면 저장됨" '[ "$(reg DrawTimeDemo idle)" = 0xa ]'; front; front; shown $ML $MT; draw; sleep 5; shot j1 $MINI; sleep 1; shot j2 $MINI; sleep 5; shot j3 $MINI; sleep 1.5; shot j4 $MINI; ok "10초: 6초 뒤에도 오르고 11초 뒤에는 멈춤" '! same j1 j2 && same j3 j4'
+draw; sleep .5; shot k0 $BIG; xdotool mousemove $GEAR click 1; sleep .8; shot k1 $BIG; sleep 1.5; shot k2 $BIG; ok "기다리는 중에 다른 창으로 가면 바로 멈춤" '! same k0 k1 && same k1 k2'; xdotool key Escape; sleep .4; front; shot k3 $BIG; sleep 1.5; shot k4 $BIG; ok "돌아와도 다시 긋기 전에는 오르지 않음" 'same k3 k4'
+pick 70; ok "[바로]를 고르면 저장됨" '[ "$(reg DrawTimeDemo idle)" = 0x0 ]'
 
 front      # 위치를 먼저 다 재고, 누르는 동안에는 probe를 돌리지 않는다
 shown $ml $mt; clickat $((ml+bx)) $((mt+14)); dragto $((ml+50)) $((mt+14)) 450 614; front; rect DrawTimeMini; ok "자물쇠를 풀고 끌면 작은 창이 따라 옴" '[ "$L $T" = "400 600" ]'

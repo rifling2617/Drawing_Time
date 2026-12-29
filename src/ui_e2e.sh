@@ -15,11 +15,12 @@ x86_64-w64-mingw32-gcc -mwindows -o $T/probe.exe "$HERE/probe.c"; kill_wine; $WI
 echo "== 키보드"
 run "$(z $V/Drawing_Time.exe)"; sleep 3; xdotool mousemove 1450 300 click 3; sleep .8; shot menu; xdotool key Escape; sleep .5
 xdotool mousemove 1549 73 click 1; sleep 1; xdotool mousemove 100 900; shot set; for i in 1 2 3 4 5; do xdotool key Tab; sleep .1; done; shot focus; xdotool key space; sleep .3; ok "Tab과 Space로 그리는 도구를 바꿈" '[ "$(reg input)" = 0x1 ]'
-xdotool key Tab; xdotool key Tab; xdotool key Return; sleep .4; ok "Tab과 Enter로 작업 표시줄 표시를 끔" '[ "$(reg taskbar)" = 0x0 ]'; xdotool key Return; sleep .3
-xdotool key shift+Tab; xdotool key shift+Tab; xdotool key shift+Tab; xdotool key space; sleep .3; ok "Shift+Tab으로 되돌아감" '[ "$(reg input)" = 0x0 ]'
+for i in 1 2 3 4 5; do xdotool key Tab; done; xdotool key space; sleep .3; ok "Tab과 Space로 멈추기까지를 30초로 바꿈" '[ "$(reg idle)" = 0x1e ]'
+xdotool key Tab; xdotool key Return; sleep .4; ok "Tab과 Enter로 작업 표시줄 표시를 끔" '[ "$(reg taskbar)" = 0x0 ]'; xdotool key Return; sleep .3
+for i in 1 2 3 4 5 6 7; do xdotool key shift+Tab; done; xdotool key space; sleep .3; ok "Shift+Tab으로 되돌아감" '[ "$(reg input)" = 0x0 ]'
 xdotool key Right; sleep .3; shot about; xdotool key Right; sleep .3; shot history; ok "화살표로 탭을 넘김" '! cmp -s $T/about.png $T/history.png && ! cmp -s $T/set.png $T/about.png'; xdotool key Right; sleep .3
-S=($(rect DrawTimeSettings)); X=${S[0]}; Y=$((S[3]-560-(S[2]-S[0]-440)/2)); xdotool mousemove 100 900; for i in $(seq 9); do xdotool key Tab; done; shot focus2; rm -f $C/users/$(id -un)/Desktop/Drawing_Time_Report_*
-xdotool mousemove $((X+320)) $((Y+517)) click 1; sleep 1.2; shot report; N=$(find $C/users/ -name 'Drawing_Time_Report_*' | head -1); ok "결과 파일이 바탕화면에 생김" '[ -s "$N" ]'; xdotool key Return; sleep 1
+S=($(rect DrawTimeSettings)); X=${S[0]}; Y=$((S[3]-664-(S[2]-S[0]-440)/2)); xdotool mousemove 100 900; for i in $(seq 13); do xdotool key Tab; done; shot focus2; rm -f $C/users/$(id -un)/Desktop/Drawing_Time_Report_*
+xdotool mousemove $((X+320)) $((Y+627)) click 1; sleep 1.2; shot report; N=$(find $C/users/ -name 'Drawing_Time_Report_*' | head -1); ok "결과 파일이 바탕화면에 생김" '[ -s "$N" ]'; xdotool key Return; sleep 1
 
 echo "== 배율"
 for d in 96 120 144 192; do kill_wine; $WINE reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d $d /f >/dev/null 2>&1; for k in x y w h placed max; do $WINE reg delete 'HKCU\Software\DrawTime' /v $k /f >/dev/null 2>&1; done

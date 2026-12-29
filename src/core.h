@@ -10,7 +10,9 @@
 #include <vector>
 
 typedef int64_t i64;
-const i64 HOLD_MS = 300;             // 신호가 이만큼 끊기면 그리기를 멈춘 것으로 본다(뗀 신호를 받으면 바로 멈춘다)
+const i64 HOLD_MS = 300;             // 신호가 이만큼 끊기면 뗀 것으로 본다
+const int IDLE_S[] = { 0, 3, 10, 30 };   // 뗀 뒤 멈추기까지 고를 수 있는 초. 0은 떼는 즉시
+const int IDLE_DEF = 10;             // 고르지 않은 사람의 기본값. 바꾸려면 여기만 고친다(IDLE_S 안의 값)
 const i64 GOAL_MS = 20 * 60000;      // 목표 간격: 20, 40, 60분...
 
 // ---- 날짜 (1970-01-01부터의 일수) ----
@@ -55,21 +57,28 @@ struct Log {
     }
 };
 
-// ---- 타이머: 그림 프로그램이 앞에 있고, 펜이 닿은 채 그리는 동안만 오른다 ----
-// 펜이 닿거나 떨어지는 신호가 올 때마다 그 순간까지의 시간을 더하므로, 떼면 그 자리에서 멈춘다.
+inline int idleSec(unsigned v) { for (int s : IDLE_S) if ((unsigned)s == v) return s; return IDLE_DEF; }     // 저장된 값이 이상하면 기본값
+
+// ---- 타이머: 그림 프로그램이 앞에 있고, 펜이 닿은 채 그리는 동안과 뗀 뒤 idle만큼 오른다 ----
+// 펜이 닿거나 떨어지는 신호가 올 때마다 그 순간까지의 시간을 더하므로, idle이 0이면 떼는 그 자리에서 멈춘다.
+// 다른 창으로 넘어가면 기다리던 시간을 버린다. 돌아와도 다시 그을 때까지 오르지 않는다.
 // 여러 장치가 같은 펜을 알릴 수 있어 장치별로 기억한다.
 struct Tracker {
+    i64 idle = 0, touched = -1;                      // 뗀 뒤 더 셀 시간, 마지막으로 닿아 있던 시각(-1이면 기다리지 않는 중)
     i64 last = -1; bool counting = false; std::map<const void *, i64> down;      // 닿아 있는 장치와 마지막 신호 시각
     i64 advance(i64 now, bool front) {               // 지난 호출부터 지금까지 그린 시간
         i64 from = last < 0 ? now : last, end = from; last = std::max(last, now);
         for (auto i = down.begin(); i != down.end();) { end = std::max(end, std::min(now, i->second + HOLD_MS)); if (now - i->second > HOLD_MS) i = down.erase(i); else ++i; }
-        counting = front && !down.empty();
+        if (!front) touched = -1;
+        if (touched >= 0) { end = std::max(end, std::min(now, touched + idle)); if (now - touched >= idle) touched = -1; }
+        counting = front && (!down.empty() || touched >= 0);
         return front ? end - from : 0;
     }
     i64 contact(const void *who, bool on, i64 now, bool front) {
         i64 add = advance(now, front);
-        if (on && front) down[who] = now; else down.erase(who);
-        counting = front && !down.empty(); return add;
+        bool was = on && front; if (was) down[who] = now; else was = down.erase(who);      // 띄운 펜도 "떨어짐"을 계속 보내므로, 닿아 있다가 뗀 순간만 기다리기를 시작한다
+        if (was && front && idle) touched = std::max(touched, now);
+        counting = front && (!down.empty() || touched >= 0); return add;
     }
 };
 

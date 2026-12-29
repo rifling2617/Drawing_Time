@@ -1,10 +1,10 @@
 // 설정 창: 설정, 앱 정보, 개발 기록. main.cpp의 그리기 도구와 설정 함수를 쓴다.
 #pragma once
 #include "about.h"
-enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_INPUT = 30 };
+enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_INPUT = 30, S_IDLE = 40 };
 struct Spot { RectF r; int id; };
 static int g_setTab, g_setHot, g_setFocus = -1; static float g_setY, g_setMax; static std::vector<Spot> g_spots;
-const float SW = 440, SH = 560, SP = 24, STOP = 64;           // 창 크기, 여백, 탭 높이
+const float SW = 440, SH = 664, SP = 24, STOP = 64;           // 창 크기, 여백, 탭 높이
 
 static bool canHide(); static void toggleCapture(HWND owner); static void openGuide(int step); static void makeReport(HWND owner);
 static void setMini(int pos) {                 // 끌 때 쓰던 위치를 기억해 두었다가 다시 켤 때 쓴다
@@ -31,14 +31,22 @@ static float drawRow(Graphics &g, float y, const W &t, const W &d, int id, bool 
     g_spots.push_back({ RectF(SP - 8, y - 9, SW - 2 * SP + 16, 56), id }); return y + 66;
 }
 static bool g_setDrag; static float thumbH(float h) { float v = h - STOP; return max(30.f, v * v / (v + g_setMax)); }      // 스크롤바 손잡이
+static void drawPick(Graphics &g, float y, int n, const W *name, int sel, int id) {      // 여럿 중 하나를 고르는 버튼 줄
+    float w = (SW - 2 * SP - 6 * (n - 1)) / n;
+    for (int i = 0; i < n; i++) { float x = SP + i * (w + 6); box(g, x, y, w, 38, 10, i == sel ? PALE : g_setHot == id + i ? Color(255, 234, 237, 240) : LINE); text(g, name[i], g_med, 13, x + w / 2, y + 10, i == sel ? BLUE : INK, 1); g_spots.push_back({ RectF(x, y, w, 38), id + i }); }
+}
 static void drawSettings(Graphics &g, float h) {
     static const wchar_t *TABS[] = { L"설정", L"앱 정보", L"개발 기록" };
     g.Clear(Color(255, 255, 255, 255)); g_spots.clear(); float y = STOP + 22 - g_setY, x = SP;
     if (g_setTab == 0) {
         if (!g_demo) {
-            static const wchar_t *TOOL[] = { L"태블릿 펜", L"마우스", L"둘 다" }; text(g, L"그리는 도구", g_med, 15, SP, y, INK); y += 30; float w = (SW - 2 * SP - 12) / 3;
-            for (int i = 0; i < 3; i++) { float px = SP + i * (w + 6); bool sel = i == g_input; box(g, px, y, w, 38, 10, sel ? PALE : g_setHot == S_INPUT + i ? Color(255, 234, 237, 240) : LINE); text(g, TOOL[i], g_med, 13, px + w / 2, y + 10, sel ? BLUE : INK, 1); g_spots.push_back({ RectF(px, y, w, 38), S_INPUT + i }); }
+            static const W TOOL[] = { L"태블릿 펜", L"마우스", L"둘 다" }; text(g, L"그리는 도구", g_med, 15, SP, y, INK); y += 30; drawPick(g, y, 3, TOOL, g_input, S_INPUT);
             y += 46; if (g_input != IN_PEN) text(g, L"마우스는 그림 프로그램 안에서 왼쪽 버튼을 누른 채 그을 때만 셉니다.", g_med, 12, SP, y, SUB); y += g_input != IN_PEN ? 34 : 14;
+        }
+        {
+            const int n = ARRAYSIZE(IDLE_S); W name[n]; int sel = 0; for (int i = 0; i < n; i++) { name[i] = IDLE_S[i] ? std::to_wstring(IDLE_S[i]) + L"초" : L"바로"; if (IDLE_S[i] == idleNow()) sel = i; }
+            text(g, !penOn() ? L"마우스를 뗀 뒤 멈추기까지" : mouseOn() ? L"펜이나 마우스를 뗀 뒤 멈추기까지" : L"펜을 뗀 뒤 멈추기까지", g_med, 15, SP, y, INK); drawPick(g, y + 30, n, name, sel, S_IDLE);
+            text(g, idleNow() ? L"생각하는 시간도 이만큼 셉니다. 다른 창으로 가면 바로 멈춥니다." : L"떼는 순간 멈춥니다. 긋는 동안만 셉니다.", g_med, 12, SP, y + 76, SUB); y += 110;
         }
         y = drawRow(g, y, L"작업 표시줄에 표시", L"꺼도 알림 영역의 아이콘은 남습니다.", S_TASKBAR, g_task != 0);
         if (!g_demo) y = drawRow(g, y, L"PC를 켜면 자동으로 띄우기", L"로그인하면 바탕화면에 바로 나옵니다.", S_AUTORUN, autorun());
@@ -80,6 +88,7 @@ static void setAct(int id) {
     else if (id == S_REPORT) makeReport(g_set);
     else if (id == S_CLEARAPPS) setStr(L"apps", L"");
     else if (id == S_MOVE) { toggleUnlock(); tick(); }
+    else if (id >= S_IDLE && id < S_IDLE + (int)ARRAYSIZE(IDLE_S)) setIdle(IDLE_S[id - S_IDLE]);
     else if (id >= S_INPUT && id < S_INPUT + 3) { setInput(id - S_INPUT); tick(); }
 }
 static void setScroll(float d) { g_setY = max(0.f, min(g_setMax, g_setY + d)); }

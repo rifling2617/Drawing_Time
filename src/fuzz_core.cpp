@@ -13,6 +13,7 @@ int main() {
     Motion m; Tracker t; i64 now = 0, sum = 0;
     for (int i = 0; i < 2000000; i++) {
         int len = rand() % 70; std::vector<unsigned char> b(len); for (auto &c : b) c = (unsigned char)rand(); if (len > 1 && rand() % 2) { b[0] = 0xDC; b[1] = 0x1E; }
+        if (!(rand() % 5000)) t.idle = IDLE_S[rand() % 4] * 1000;
         i64 at = now += rand() % 9; if (!(rand() % 50)) at -= rand() % 500; int w = wacomTip(b.data(), len); bool on = w < 0 ? m.feed(b.data(), len, at) : w;
         i64 add = t.contact((void *)(size_t)(rand() % 3), on, at, rand() % 4); if (add < 0) { printf("FAIL 음수 시간\n"); return 1; } sum += add; n++;
     }

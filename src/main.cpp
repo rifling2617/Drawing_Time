@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Taebit. SPDX-License-Identifier: GPL-3.0-or-later (전문은 LICENSE)
-// Drawing_Time: 그림 프로그램에서 펜을 실제로 움직인 시간만 재서 바탕화면에 보여 준다.
+// Drawing_Time: 그림 프로그램에서 펜으로 실제로 그린 시간만 재서 바탕화면에 보여 준다.
 // 입력은 듣기만 한다(Raw Input). 키보드, 화면, 창 제목, 펜 좌표를 기록하지 않는다. 네트워크는 최신 버전을 확인할 때만 쓴다(update.h).
 // 마우스를 고르면 그림 프로그램 안에서 왼쪽 버튼을 누른 채 그은 시간도 센다.
 #ifndef UNICODE
@@ -121,6 +121,8 @@ enum { IN_PEN, IN_MOUSE, IN_BOTH };
 static int g_input = IN_PEN;             // 설정값 "input". 체험판은 항상 마우스도 센다
 static bool mouseOn() { return g_demo || g_input != IN_PEN; }
 static bool penOn() { return g_demo || g_input != IN_MOUSE; }
+static int idleNow() { return (int)(g_track.idle / 1000); }
+static void setIdle(int s) { g_track.idle = s * 1000LL; setNum(L"idle", s); }         // 뗀 뒤 멈추기까지. 설정값 "idle"(초)은 직접 고를 때만 저장한다
 static bool noTablet() { return !mouseOn() && !g_tablet; }
 
 // ---- 펜 입력 ----
@@ -738,7 +740,7 @@ static void shot(const wchar_t *name, float w, float h, void (*f)(Graphics &)) {
     CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e } }; o.Save(name, &png, 0);
 }
 static void shots() {
-    i64 t = now(); g_intro = g_chart = t - 5000; g_quoteT = t - 5000; g_scale = 1; g_heroCur = g_heroPrev = L""; g_tablet = true; g_size = baseSize(); layout();
+    i64 t = now(); g_track.idle = IDLE_DEF * 1000; g_intro = g_chart = t - 5000; g_quoteT = t - 5000; g_scale = 1; g_heroCur = g_heroPrev = L""; g_tablet = true; g_size = baseSize(); layout();
     FILE *f = _wfopen(L"fit.txt", L"w"); Canvas c(winW(), winH()); int bad = 0;
     for (auto &q : QUOTES) { size_t n = wrap(*c.g, q.text, g_med, 14, P_W - 2 * PAD - 32).size(); float w = 0; for (auto &l : wrap(*c.g, q.text, g_med, 14, P_W - 2 * PAD - 32)) w = max(w, textW(*c.g, l, g_med, 14)); float a = textW(*c.g, q.who, g_med, 11);
         if (n > 3 || w > P_W - 2 * PAD - 32 || a > P_W - 2 * PAD - 32) { bad++; fprintf(f, "%d: lines %d w %.0f who %.0f\n", (int)(&q - QUOTES), (int)n, w, a); } }
@@ -783,6 +785,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     if (wcsstr(cmd, L"--shot")) { shots(); return 0; }
 #endif
     g_goal = g_log.day(g_day) / GOAL_MS; g_heroCur = g_heroPrev = hero(g_log.day(g_day)); g_month = getNum(L"month", 0); g_input = min((int)IN_BOTH, max(0, (int)getNum(L"input", IN_PEN)));
+    g_track.idle = idleSec(getNum(L"idle", IDLE_DEF)) * 1000LL;
     g_custom = getNum(L"miniCustom", 0); g_miniAt = { (LONG)getNum(L"miniX", 0), (LONG)getNum(L"miniY", 0) };
     g_icon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = hi; c.hIcon = g_icon; c.lpszClassName = g_demo ? L"DrawTimeDemo" : L"DrawTime"; RegisterClassW(&c);

@@ -34,7 +34,7 @@ static W reportText() {
     wchar_t b[256]; W s = L"Drawing_Time 테스트 결과\r\n이 파일에는 아래에 보이는 내용만 들어 있습니다. 그림, 화면, 창 제목, 이름은 없습니다.\r\n\r\n"; int y, m, d; civil(g_day, y, m, d);
     auto yes = [](DWORD v) { return v == 1 ? L"성공" : v == 2 ? L"안 됨" : L"아직"; };
     swprintf(b, 256, L"앱 버전: %ls%ls\r\n만든 날: %04d-%02d-%02d\r\nWindows 빌드: %lu\r\n화면 배율: %d%%, 모니터 %d대\r\n\r\n", APP_VERSION, g_demo ? L" (체험판)" : L"", y, m, d, winBuild(), (int)(g_scale * 100 + .5f), GetSystemMetrics(SM_CMONITORS)); s += b;
-    swprintf(b, 256, L"[처음 안내 결과]\r\n그리는 도구: %ls\r\n태블릿 찾기: %ls\r\n펜으로 긋기: %ls\r\n그림 프로그램에서 긋기: %ls\r\n방송 화면에서 숨기기: %ls\r\n\r\n", g_input == IN_PEN ? L"태블릿 펜" : g_input == IN_MOUSE ? L"마우스" : L"둘 다", yes(getNum(L"gTablet", 0)), yes(getNum(L"gPen", 0)), yes(getNum(L"gApp", 0)), getNum(L"hideCapture", 0) ? L"켬" : L"끔"); s += b;
+    swprintf(b, 256, L"[처음 안내 결과]\r\n그리는 도구: %ls\r\n태블릿 찾기: %ls\r\n펜으로 긋기: %ls\r\n그림 프로그램에서 긋기: %ls\r\n방송 화면에서 숨기기: %ls\r\n뗀 뒤 멈추기까지: %d초\r\n\r\n", g_input == IN_PEN ? L"태블릿 펜" : g_input == IN_MOUSE ? L"마우스" : L"둘 다", yes(getNum(L"gTablet", 0)), yes(getNum(L"gPen", 0)), yes(getNum(L"gApp", 0)), getNum(L"hideCapture", 0) ? L"켬" : L"끔", idleNow()); s += b;
     s += L"[태블릿 신호] 앱을 켠 뒤 지금까지\r\n"; int n = 0;
     UINT c = 0; GetRawInputDeviceList(0, &c, sizeof(RAWINPUTDEVICELIST)); c += 8; std::vector<RAWINPUTDEVICELIST> l(c); UINT got = GetRawInputDeviceList(l.data(), &c, sizeof l[0]);
     for (UINT i = 0; got != (UINT)-1 && i < got; i++) {
@@ -64,6 +64,7 @@ static void makeReport(HWND owner) {
 }
 
 // ---- 진행 상태 ----
+static W idleText() { return std::to_wstring(idleNow()) + L"초"; }
 static i64 appGain() { return (g_log.day(g_day) - g_appBase) / (g_demo ? DEMO_SPEED : 1); }
 static bool penDone() { return g_pracMs >= NEED_MS; }
 static bool liftDone() { return penDone() && g_prac.down.empty() && g_pracUp >= 0 && now() - g_pracUp >= 1000; }
@@ -150,7 +151,7 @@ static void drawGuide(Graphics &g) {
     if (g_gStep == ST_HELLO) {
         text(g, L"반가워요!", g_bold, 28, GP, y, INK); y = para(g, L"Drawing_Time은 진짜 그린 시간만 재서 보여 주는 앱이에요.", y + 54, 0, 17, INK) + 6;
         y = para(g, L"2분이면 준비가 끝나요. 화면에 나오는 대로 하나씩만 따라 해 주세요.", y) + 22;
-        y = check(g, true, L"시작 버튼도, 정지 버튼도 없어요. 그으면 오르고, 떼면 멈춰요.", y); y = check(g, true, L"그림, 화면, 키보드 입력은 기록하지 않아요.", y); y = check(g, true, L"기록은 이 PC에만 남고, 어디에도 보내지 않아요.", y);
+        y = check(g, true, L"시작 버튼도, 정지 버튼도 없어요. 그으면 오르고, 손을 놓으면 알아서 멈춰요.", y); y = check(g, true, L"그림, 화면, 키보드 입력은 기록하지 않아요.", y); y = check(g, true, L"기록은 이 PC에만 남고, 어디에도 보내지 않아요.", y);
         if (g_demo) para(g, L"지금은 체험판이라 펜 대신 마우스로 해 볼 수 있어요.", y + 10, 0, 13, BLUE);
         next = L"시작하기";
     } else if (g_gStep == ST_INPUT) {
@@ -170,7 +171,7 @@ static void drawGuide(Graphics &g) {
         bool on = !g_prac.down.empty(); swprintf(b, 64, L"%.1f초", g_pracMs / 1000.); text(g, b, g_bold, 24, GP, 192, RED); text(g, on ? L"작업중..." : L"멈춤", g_med, 14, GP + textW(g, b, g_bold, 24) + 12, 201, on ? RED : SUB);
         box(g, PAD_BOX.X, PAD_BOX.Y, PAD_BOX.Width, PAD_BOX.Height, 16, LINE); if (g_ink.empty()) text(g, L"여기에 그어 주세요", g_med, 15, GW / 2, PAD_BOX.Y + 74, Color(255, 176, 184, 193), 1);
         Pen p(INK, 3); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound); g.SetClip(PAD_BOX); for (auto &s : g_ink) if (s.size() > 1) g.DrawLines(&p, s.data(), (INT)s.size()); g.ResetClip();
-        y = PAD_BOX.Y + PAD_BOX.Height + 18; y = check(g, penDone(), penDone() ? L"그으니까 시간이 올랐어요" : L"3초 넘게 긋기", y); y = check(g, g_liftOk, g_liftOk ? L"떼니까 바로 멈췄어요" : L"떼고 1초 기다리기", y);
+        y = PAD_BOX.Y + PAD_BOX.Height + 18; y = check(g, penDone(), penDone() ? L"그으니까 시간이 올랐어요" : L"3초 넘게 긋기", y); y = check(g, g_liftOk, g_liftOk ? idleNow() ? L"떼니까 멈췄어요. 실제로 그릴 때는 생각할 시간을 위해 " + idleText() + L" 더 세고 멈춰요. 설정에서 바꿀 수 있어요." : W(L"떼니까 바로 멈췄어요") : L"떼고 1초 기다리기", y);
         if (!mouseOn() && !penDone() && g_inkMs > 2000) para(g, L"선은 그려지는데 펜 신호가 오지 않아요. 마우스로 그리신다면 [이전]을 눌러 도구를 바꿔 주세요. 펜이 맞다면 [잘 안 돼요]를 눌러 주세요.", y, 0, 13, RED);
         help = !ok;
     } else if (g_gStep == ST_APP) {
