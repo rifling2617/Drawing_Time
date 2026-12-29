@@ -66,7 +66,8 @@ sleep 1; xdotool mousemove 300 600 click 1; sleep 1; seen DrawTimeX; ok "작은 
 red() { import -window root -crop 100x26+$ML+$MT +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>200 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"; }
 front; sleep 3.5; A=$(red); for w in $(xdotool search --name Notepad); do xdotool windowraise $w; done; sleep 1.6; B=$(red); ok "작은 시간이 그림판에 가려져도 다시 맨 위로 올라옴" '[ "$A" -gt 40 ] && [ "$B" -gt 40 ]'
 n=$(pgrep -fc 'Drawing_Time_Demo.exe'); run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; ok "두 번 켜도 하나만 실행" '[ $(probe | grep -c " DrawTimeDemo") = 1 ]'
-kill_wine; R1=$C/users/root/AppData/Local/DrawTime/record.txt; [ -f "$R1" ] || R1=$(find $C/users -path '*DrawTime/record.txt' | head -1)
+kill_wine; R1=$C/users/root/AppData/Local/DrawTime/record.txt; mkdir -p "$(dirname "$R1")"; [ -s "$R1" ] || echo "2026-12-01 600" > "$R1"      # 새 시험 환경에서도 이어받을 기록과 자동 실행이 있게 한다
+$WINE reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v DrawTime /d old /f >/dev/null 2>&1
 run "$(z $OLD/Drawing_Time.exe)"; sleep 2; run "$(z $V/Drawing_Time.exe)"; sleep 2; run "$(z $PAINT)"; sleep 5; B0=$(cat "$R1")
 ok "이전 버전을 끝내고 이어받음" 'up "$(basename $V).Drawing_Time.exe" && ! up "$(basename $OLD).Drawing_Time.exe"'
 draw; draw; sleep 11; ok "실제용은 마우스를 세지 않고 기록도 그대로" '[ "$(cat "$R1")" = "$B0" ]'

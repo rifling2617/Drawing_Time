@@ -30,7 +30,7 @@ typedef std::wstring W;
 
 #define WM_TRAY (WM_APP + 1)
 #define WM_BIGCLOSE (WM_APP + 2)
-enum { M_NEXT = 1, M_ADDAPP, M_SETTINGS, M_RESETPOS, M_GOAL, M_QUIT, M_GUIDE, M_UPDATE };
+enum { M_NEXT = 1, M_ADDAPP, M_SETTINGS, M_RESETPOS, M_QUIT, M_UPDATE };
 enum Hit { H_NONE, H_WEEK, H_MONTH, H_QUOTE, H_BAR, H_GEAR, H_MIN, H_MAX, H_CLOSE, H_UPDATE };
 const float PI_F = 3.14159265f;
 const int DEMO_SPEED = 60;
@@ -478,8 +478,7 @@ static void stepToast() {
 
 // ---- 작은 시간: 그림 프로그램이 앞에 있는 동안 항상 맨 위에 뜬다. 펜과 클릭은 그대로 통과하고 X만 눌린다 ----
 static Color RED(255, 224, 36, 36);
-static const wchar_t *MINI_POS[] = { L"위 가운데", L"위 왼쪽", L"위 오른쪽", L"아래 왼쪽", L"아래 오른쪽" };
-static int g_miniPos;            // 5면 표시하지 않음
+static int g_miniPos;            // 0 위 가운데(기본), 5 표시하지 않음. 1~4는 v13까지 고를 수 있던 위 왼쪽, 위 오른쪽, 아래 왼쪽, 아래 오른쪽이며, 저장해 둔 사용자를 위해 자리만 지킨다
 static bool g_miniOn, g_unlock, g_custom; static int g_btnHot; const float MH = 34, XW = 26, BW = 2 * XW;     // g_unlock: 고정을 풀어 옮길 수 있는 상태, g_custom: 직접 옮긴 위치를 쓰는 중
 static POINT g_miniAt;           // 직접 옮긴 위치(화면 좌표)
 static W miniNote() { return g_unlock ? L"옮기는 중" : g_track.counting ? L"작업중..." : noTablet() ? L"태블릿 없음" : L"멈춤"; }
@@ -621,14 +620,17 @@ static void updateQuote() {               // 체험 모드는 10초를 10분으�
     static int lk = -1, ls = -1, lq; if (lk != key || ls != g_skip) { lk = key; ls = g_skip; lq = quoteAt(g_day, (slot + g_skip) % perDay, n); }      // 순서를 섞는 계산은 바뀔 때만
     int q = lq; if (q != g_quote || g_quoteT < 0) { g_quote = q; g_quoteT = now(); }
 }
+static void resetPos() {                 // 큰 창은 처음 자리로, 작은 시간은 위 가운데로. 작은 시간을 꺼 두었으면 끈 채로 둔다
+    defaultPos(); savePos(); paint(); g_custom = false; setNum(L"miniCustom", 0); if (g_miniPos < 5) setMini(0); setNum(L"miniLast", 0);
+}
 static void menu() {
     POINT p; GetCursorPos(&p); HMENU m = CreatePopupMenu(); W other = g_other;
     if (g_update) { AppendMenuW(m, 0, M_UPDATE, (L"새 버전 " + updateName() + L" 받기").c_str()); AppendMenuW(m, MF_SEPARATOR, 0, 0); }
     AppendMenuW(m, 0, M_NEXT, L"다음 명언");
     AppendMenuW(m, MF_SEPARATOR, 0, 0);
     if (!other.empty()) AppendMenuW(m, 0, M_ADDAPP, (L"그림 프로그램으로 추가: " + other).c_str());
-    AppendMenuW(m, 0, M_GOAL, L"목표 달성 화면 미리보기"); AppendMenuW(m, 0, M_RESETPOS, L"위치 처음으로");
-    AppendMenuW(m, 0, M_SETTINGS, L"설정"); AppendMenuW(m, 0, M_GUIDE, L"사용법 다시 보기");
+    AppendMenuW(m, 0, M_RESETPOS, L"위치 처음으로");
+    AppendMenuW(m, 0, M_SETTINGS, L"설정");
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, M_QUIT, L"종료");
     SetForegroundWindow(g_wnd); int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, g_wnd, 0); DestroyMenu(m); g_hover = false; g_hot = H_NONE; g_hotBar = -1;    // 메뉴가 떠 있는 동안에는 벗어남 알림이 오지 않는다
     switch (c) {
@@ -636,9 +638,7 @@ static void menu() {
     case M_UPDATE: openUpdate(); break;
     case M_ADDAPP: { g_other = other; addApp(); if (g_set) InvalidateRect(g_set, 0, FALSE); break; }
     case M_SETTINGS: openSettings(); break;
-    case M_GUIDE: openGuide(); break;
-    case M_RESETPOS: defaultPos(); savePos(); paint(); g_custom = false; setNum(L"miniCustom", 0); break;
-    case M_GOAL: startToast(max(20, (int)(g_log.day(g_day) / GOAL_MS) * 20)); break;
+    case M_RESETPOS: resetPos(); break;
     case M_QUIT: DestroyWindow(g_wnd); break;
     }
 }

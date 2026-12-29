@@ -28,7 +28,7 @@ static void toggleCapture(HWND owner) {
 }
 static void addApp() { if (g_other.empty()) return; W a = getStr(L"apps"); setStr(L"apps", a.empty() ? g_other : a + L"|" + g_other); recheckFront(); }
 
-// ---- 테스트 결과 파일: 사용자가 직접 만들고 직접 보낸다. 그림, 창 제목, PC 이름, 사용자 이름은 넣지 않는다 ----
+// ---- 테스트 결과 파일: 사용자가 직접 만들고 직접 올린다. 그림, 창 제목, PC 이름, 사용자 이름은 넣지 않는다 ----
 static std::string utf8(const W &w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), 0, 0, 0, 0); std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, 0, 0); return s; }
 static W reportText() {
     wchar_t b[256]; W s = L"Drawing_Time 테스트 결과\r\n이 파일에는 아래에 보이는 내용만 들어 있습니다. 그림, 화면, 창 제목, 이름은 없습니다.\r\n\r\n"; int y, m, d; civil(g_day, y, m, d);
@@ -54,11 +54,12 @@ static bool writeReport(const W &path) {
     std::string s = "\xEF\xBB\xBF" + utf8(reportText()); DWORD n = 0; HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0); if (f == INVALID_HANDLE_VALUE) return false;
     bool ok = WriteFile(f, s.data(), (DWORD)s.size(), &n, 0) && n == s.size(); CloseHandle(f); return ok;
 }
+#define ISSUES L"github.com/rifling2617/Drawing_Time/issues"
 static void makeReport(HWND owner) {
     wchar_t p[MAX_PATH] = L"", win[MAX_PATH] = L"", b[64]; SHGetFolderPathW(0, CSIDL_DESKTOPDIRECTORY, 0, 0, p); SYSTEMTIME t; GetLocalTime(&t);
     swprintf(b, 64, L"\\Drawing_Time_Report_%04d%02d%02d_%02d%02d%02d.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); W path = W(p) + b;
-    if (!*p || !writeReport(path)) { MessageBoxW(owner, L"바탕화면에 파일을 만들지 못했습니다. 이 화면을 사진으로 찍어 앱을 보내 준 분에게 알려 주세요.", L"Drawing_Time", MB_ICONWARNING); return; }
-    MessageBoxW(owner, (L"바탕화면에 파일을 만들었습니다.\n\n" + W(b + 1) + L"\n\n이 파일을 앱을 보내 준 분에게 보내 주세요. 자동으로 보내지지는 않습니다.").c_str(), L"Drawing_Time", MB_ICONINFORMATION);
+    if (!*p || !writeReport(path)) { MessageBoxW(owner, L"바탕화면에 파일을 만들지 못했습니다. 이 화면을 찍어 GitHub Issues에 올려 주세요.\n" ISSUES, L"Drawing_Time", MB_ICONWARNING); return; }
+    MessageBoxW(owner, (L"바탕화면에 파일을 만들었습니다.\n\n" + W(b + 1) + L"\n\n문제를 알리려면 파일을 열어 내용을 확인한 뒤 GitHub Issues에 올려 주세요. 누구나 볼 수 있는 곳입니다.\n" ISSUES L"\n\n자동으로 보내지지는 않습니다.").c_str(), L"Drawing_Time", MB_ICONINFORMATION);
     GetWindowsDirectoryW(win, MAX_PATH); ShellExecuteW(0, L"open", (W(win) + L"\\explorer.exe").c_str(), (L"/select,\"" + path + L"\"").c_str(), 0, SW_SHOWNORMAL);
 }
 
@@ -114,22 +115,22 @@ static void drawHelp(Graphics &g) {
     if (g_gStep == ST_TABLET) {
         y = item(g, n++, L"태블릿의 USB 선을 뺐다가 다시 꽂아 주세요. 무선이라면 태블릿 전원을 켜 주세요.", y);
         y = item(g, n++, L"태블릿에 펜을 대고 움직여 보세요. 화면의 화살표가 따라 움직이지 않으면 태블릿 회사(와콤, 휴이온 등)의 드라이버가 설치되어 있는지 확인해 주세요.", y);
-        y = item(g, n++, L"화살표가 잘 움직이는데도 못 찾는다면 이 앱이 아직 모르는 태블릿일 수 있어요. 고장이 아니에요. 아래 버튼으로 파일을 만들어 보내 주세요.", y);
+        y = item(g, n++, L"화살표가 잘 움직이는데도 못 찾는다면 이 앱이 아직 모르는 태블릿일 수 있어요. 고장이 아니에요. 아래 버튼으로 파일을 만들면 알릴 곳도 나와요.", y);
     } else if (g_gStep == ST_PEN && mouseOn()) {
         y = item(g, n++, L"네모 안에서 마우스 왼쪽 버튼을 누른 채로 움직여 주세요. 누르기만 하고 움직이지 않으면 오르지 않아요.", y);
         y = item(g, n++, L"3초 넘게 그은 다음에는 버튼에서 손을 떼고 잠깐 기다려 주세요.", y);
-        if (g_input == IN_BOTH) y = item(g, n++, L"펜으로 안 되면 마우스로도 해 보세요. 마우스는 되고 펜만 안 되면 아래 버튼으로 파일을 만들어 보내 주세요.", y);
-        else y = item(g, n++, L"그래도 안 되면 아래 버튼으로 파일을 만들어 보내 주세요.", y);
+        if (g_input == IN_BOTH) y = item(g, n++, L"펜으로 안 되면 마우스로도 해 보세요. 마우스는 되고 펜만 안 되면 아래 버튼으로 파일을 만들면 알릴 곳도 나와요.", y);
+        else y = item(g, n++, L"그래도 안 되면 아래 버튼으로 파일을 만들면 알릴 곳도 나와요.", y);
     } else if (g_gStep == ST_PEN) {
         y = item(g, n++, L"태블릿 펜으로 그어 주세요. 마우스로 그리신다면 [돌아가서 다시 하기] 뒤에 [이전]을 눌러 도구를 [마우스]로 바꿔 주세요.", y);
         y = item(g, n++, L"펜을 움직여도 화면의 화살표가 가만히 있다면 태블릿 선을 뺐다가 다시 꽂아 주세요.", y);
         y = item(g, n++, L"떼어도 시간이 계속 오르면 펜을 태블릿에서 한 뼘쯤 멀리 떼 보세요. 그러면 멈추는 태블릿도 있어요.", y);
-        y = item(g, n++, L"그래도 안 되면 이 앱이 아직 모르는 펜 신호예요. 고장이 아니에요. 아래 버튼으로 파일을 만들어 보내 주세요.", y);
+        y = item(g, n++, L"그래도 안 되면 이 앱이 아직 모르는 펜 신호예요. 고장이 아니에요. 아래 버튼으로 파일을 만들면 알릴 곳도 나와요.", y);
     } else {
         y = item(g, n++, L"그림 프로그램 화면을 한 번 눌러 맨 앞으로 가져온 뒤, 캔버스에 그어 주세요.", y);
         y = item(g, n++, L"이 창에 \"그림 그리는 프로그램이 맞나요?\"가 나오면 이름을 확인하고 [네, 맞아요]를 눌러 주세요.", y);
         y = item(g, n++, L"그림 프로그램을 \"관리자 권한으로 실행\"했다면 신호를 받지 못할 수 있어요. 그림을 저장하고 닫은 뒤 평소처럼 두 번 눌러 켜 주세요.", y);
-        y = item(g, n++, L"그래도 안 되면 아래 버튼으로 파일을 만들어 보내 주세요.", y);
+        y = item(g, n++, L"그래도 안 되면 아래 버튼으로 파일을 만들면 알릴 곳도 나와요.", y);
     }
     button(g, GP, GH - 146, GW - 2 * GP, 48, L"테스트 결과 파일 만들기", G_REPORT, 0); float w = (GW - 2 * GP - 10) / 2;
     button(g, GP, GH - 86, w, 52, L"돌아가서 다시 하기", G_HELPBACK, 1); button(g, GP + w + 10, GH - 86, w, 52, L"일단 넘어가기", G_FORCE, 0);
@@ -189,8 +190,8 @@ static void drawGuide(Graphics &g) {
         text(g, L"준비가 끝났어요!", g_bold, 28, GP, y, INK); y = para(g, g_demo ? L"이제 평소처럼 그림만 그리시면 돼요." : L"마지막으로 하나만 골라 주세요.", y + 54, 0, 17, INK) + 14;
         if (!g_demo) y = gToggle(g, y, L"PC를 켜면 자동으로 띄우기", fromZip() ? L"압축을 푼 뒤 다시 열면 켤 수 있어요." : L"켜 두면 매번 찾아서 열지 않아도 돼요. 꺼 두면 직접 열 때만 재요. 나중에 설정에서 바꿀 수 있어요.", G_AUTORUN, autorun());
         y = check(g, true, L"큰 창이 안 보이면 화면 맨 아래 작업 표시줄에서 빨간 스톱워치 아이콘을 눌러 주세요.", y); y = check(g, true, L"20분 그릴 때마다 \"목표 달성!\"이 떠요.", y);
-        y = check(g, true, L"설정은 큰 창의 톱니바퀴예요. 이 안내도 거기서 다시 볼 수 있어요.", y) + 8; box(g, GP, y, GW - 2 * GP, 92, 16, PALE); y = para(g, L"부탁 하나만 드릴게요", y + 12, g_bold, 14, BLUE, GP + 16);
-        para(g, L"며칠 써 보신 뒤 톱니바퀴 > [테스트 결과 파일 만들기]를 누르고, 바탕화면에 생긴 파일을 보내 주세요.", y, 0, 13, INK, GP + 16, GW - 2 * GP - 32); next = L"끝내기";
+        y = check(g, true, L"설정은 큰 창의 톱니바퀴예요. 이 안내도 거기서 다시 볼 수 있어요.", y) + 8; box(g, GP, y, GW - 2 * GP, 92, 16, PALE); y = para(g, L"문제가 있으면 알려 주세요", y + 12, g_bold, 14, BLUE, GP + 16);
+        para(g, L"톱니바퀴 > [테스트 결과 파일 만들기]를 누르면 바탕화면에 파일이 생기고, 알릴 곳(GitHub Issues)이 나와요.", y, 0, 13, INK, GP + 16, GW - 2 * GP - 32); next = L"끝내기";
     }
     float bw = GW - 2 * GP, bx = GP; if (g_gStep > ST_HELLO) { button(g, GP, GH - 86, 92, 52, L"이전", G_BACK, 0); bx += 102; bw -= 102; }
     if (help) button(g, bx, GH - 86, bw, 52, L"잘 안 돼요", G_HELP, 0); else button(g, bx, GH - 86, bw, 52, next, G_NEXT, 1);

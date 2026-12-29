@@ -1,7 +1,7 @@
 // 설정 창: 설정, 앱 정보, 개발 기록. main.cpp의 그리기 도구와 설정 함수를 쓴다.
 #pragma once
 #include "about.h"
-enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_POS = 20, S_INPUT = 30 };
+enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_INPUT = 30 };
 struct Spot { RectF r; int id; };
 static int g_setTab, g_setHot, g_setFocus = -1; static float g_setY, g_setMax; static std::vector<Spot> g_spots;
 const float SW = 440, SH = 560, SP = 24, STOP = 64;           // 창 크기, 여백, 탭 높이
@@ -44,13 +44,8 @@ static void drawSettings(Graphics &g, float h) {
         if (!g_demo) y = drawRow(g, y, L"PC를 켜면 자동으로 띄우기", L"로그인하면 바탕화면에 바로 나옵니다.", S_AUTORUN, autorun());
         y = drawRow(g, y, L"그릴 때 작은 시간 표시", L"꺼도 시간은 계속 잽니다.", S_MINI, g_miniPos < 5);
         if (g_miniPos < 5) {
-            text(g, L"작은 시간 위치", g_med, 13, SP, y, SUB); y += 26; float px = SP, w = (SW - 2 * SP - 4 * 6) / 5;
-            for (int i = 0; i < 5; i++) {
-                bool sel = !g_custom && i == g_miniPos; box(g, px, y, w, 34, 10, sel ? PALE : g_setHot == S_POS + i ? Color(255, 234, 237, 240) : LINE);
-                text(g, MINI_POS[i], g_med, 12, px + w / 2, y + 9, sel ? BLUE : INK, 1); g_spots.push_back({ RectF(px, y, w, 34), S_POS + i }); px += w + 6;
-            }
-            y += 42; box(g, SP, y, SW - 2 * SP, 38, 10, g_unlock ? BLUE : g_custom ? PALE : g_setHot == S_MOVE ? Color(255, 234, 237, 240) : LINE);
-            text(g, g_unlock ? L"원하는 곳으로 끌어 놓은 뒤 여기를 누르면 고정" : g_custom ? L"직접 옮긴 위치 사용 중. 다시 옮기기" : L"마우스로 끌어서 옮기기", g_med, 13, SW / 2, y + 10, g_unlock ? Color(255, 255, 255, 255) : g_custom ? BLUE : INK, 1); g_spots.push_back({ RectF(SP, y, SW - 2 * SP, 38), S_MOVE }); y += 62;
+            y -= 6; box(g, SP, y, SW - 2 * SP, 38, 10, g_unlock ? BLUE : g_custom ? PALE : g_setHot == S_MOVE ? Color(255, 234, 237, 240) : LINE);
+            text(g, g_unlock ? L"원하는 곳으로 끌어 놓은 뒤 여기를 누르면 고정" : g_custom ? L"직접 옮긴 위치 사용 중. 다시 옮기기" : L"작은 시간을 마우스로 끌어서 옮기기", g_med, 13, SW / 2, y + 10, g_unlock ? Color(255, 255, 255, 255) : g_custom ? BLUE : INK, 1); g_spots.push_back({ RectF(SP, y, SW - 2 * SP, 38), S_MOVE }); y += 62;
         }
         if (canHide()) y = drawRow(g, y, L"방송 화면에서 숨기기", L"내 화면에만 보입니다. 방송 전에 미리보기로 확인하세요.", S_CAPTURE, getNum(L"hideCapture", 0) != 0);
         { float w = (SW - 2 * SP - 8) / 2; const wchar_t *N[] = { L"사용법 다시 보기", L"테스트 결과 파일 만들기" }; for (int i = 0; i < 2; i++) { float bx = SP + i * (w + 8); box(g, bx, y, w, 40, 12, g_setHot == S_GUIDE + i ? Color(255, 234, 237, 240) : LINE); text(g, N[i], g_med, 13, bx + w / 2, y + 11, INK, 1); g_spots.push_back({ RectF(bx, y, w, 40), S_GUIDE + i }); } y += 62; }
@@ -86,7 +81,6 @@ static void setAct(int id) {
     else if (id == S_CLEARAPPS) setStr(L"apps", L"");
     else if (id == S_MOVE) { toggleUnlock(); tick(); }
     else if (id >= S_INPUT && id < S_INPUT + 3) { setInput(id - S_INPUT); tick(); }
-    else if (id >= S_POS && id < S_POS + 5) { g_custom = false; setNum(L"miniCustom", 0); setMini(id - S_POS); }
 }
 static void setScroll(float d) { g_setY = max(0.f, min(g_setMax, g_setY + d)); }
 static bool g_shift;                           // 이 앱의 창이 받은 키 메시지만으로 Shift+Tab을 구분한다. 키보드 상태를 따로 묻지 않는다

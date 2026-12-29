@@ -1,7 +1,7 @@
 // 설정 창의 "앱 정보"와 "개발 기록". 실제로 있었던 변경만 적는다. 최신 버전이 위.
 #pragma once
 #include "dev.h"
-#define APP_VERSION L"v13"
+#define APP_VERSION L"v14"
 struct Entry { const wchar_t *head, *side; std::vector<const wchar_t *> lines; };
 
 static const std::vector<Entry> ABOUT = {
@@ -35,6 +35,9 @@ static const std::vector<Entry> ABOUT = {
 };
 
 static const std::vector<Entry> HISTORY = {
+    { L"v14", L"2026-12-29", {
+        L"문제를 알릴 곳을 GitHub Issues로 안내",
+        L"겹치는 메뉴를 정리: 목표 달성 화면 미리보기, 오른쪽 클릭의 사용법 다시 보기(설정에 있음), 작은 시간 위치 다섯 칸(끌어서 옮기면 됨)" } },
     { L"v13", L"2026-12-27", {
         L"켤 때 새 버전이 있는지 확인하고, 있으면 큰 창과 Windows 알림으로 알림. 누르면 다운로드 페이지가 열림",
         L"소스 코드를 GPLv3 라이선스로 공개" } },
