@@ -1,0 +1,50 @@
+# main에 아직 게시하지 않은 버전이 올라오면 앱을 빌드해 Release 초안(Draft)을 만든다.
+# 게시는 사람이 [Publish release]를 눌러서 하고, v15 같은 태그는 그때 생긴다.
+# 외부 Action은 쓰지 않는다. 쓰기 권한이 있는 토큰은 마지막 단계에만 넘긴다.
+name: Release draft
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency: release
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write        # Release 초안을 만드는 데 필요한 권한. 그 밖의 권한은 모두 없음
+    steps:
+      - name: Get source and version
+        id: source
+        run: |
+          git clone --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          git checkout --quiet --detach "$GITHUB_SHA"
+          VERSION="$(python3 release/package.py)"
+          if git rev-parse --quiet --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "$VERSION은 이미 게시한 버전이라 할 일이 없습니다"
+          else
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install compiler
+        if: steps.source.outputs.version
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64
+      - name: Build and package
+        if: steps.source.outputs.version
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 release/package.py "$RUNNER_TEMP/out"
+      - name: Create draft release
+        if: steps.source.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          case "$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null || true)" in
+            true) gh release delete "$VERSION" --yes ;;      # 게시 전에 main이 바뀌었으면 초안을 새로 만든다
+            false) echo "::error::$VERSION Release가 이미 있습니다"; exit 1 ;;
+          esac
+          gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "Drawing_Time $VERSION" \
+            --notes-file "$RUNNER_TEMP/out/notes.md" "$RUNNER_TEMP/out/Drawing_Time_$VERSION.zip"

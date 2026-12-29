@@ -9,6 +9,7 @@ PC로 그림을 그리는 분을 위한 Windows용 작업 시간 앱입니다. �
 # 개발 메모 (v15, v1 이름: 그린시간)
 
 - 빌드: `src/build.sh [출력 폴더]` (mingw-w64, C++17, Win32와 GDI+). 단위 테스트 포함
+- Release: `about.h`의 `APP_VERSION`을 올려 main에 푸시하면 `.github/workflows/release.yml`이 빌드해 ZIP이 붙은 초안을 만든다. 게시는 사람이 누르고, 태그는 그때 생긴다. 게시 전에 main에 또 올리면 초안을 새로 만들므로 초안에서 손으로 고친 설명은 사라진다. ZIP의 사용 설명과 안내 그림, Release 설명의 틀은 `release/`에 있고, 바뀐 점은 `about.h`의 개발 기록에서 가져온다. `start_here.html`을 고치면 `release/START_HERE.png`도 다시 캡처할 것
 - `core.h` 시간 계산과 움직임 판정, `main.cpp` 입력, 화면, 저장, `guide.h` 첫 실행 안내와 테스트 결과 파일, `dev.h` 개발자 이름, `settings.h` 설정 창, `about.h` 앱 정보와 개발 기록, `update.h` 업데이트 확인, `quotes.txt` 명언 원본(`quotes.py`가 `quotes.h`와 `QUOTES.md`를 만듦)
 - 실행 파일 이름에 "demo"가 있거나 `--demo`를 주면 체험 모드. 체험은 마우스 드래그를 펜으로 센다
 - `-DSHOT` 빌드에 `--demo --shot`을 주면 화면을 PNG로 저장
