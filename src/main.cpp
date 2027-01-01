@@ -377,14 +377,14 @@ static void drawCaption(Graphics &g) {   // 최소화, 최대화, 닫기
         else { GraphicsPath q; rrect(q, cx - 5, cy - 3, 8, 8, 2); g.DrawPath(&p, &q); PointF v[5] = { PointF(cx - 2.5f, cy - 5), PointF(cx + 3, cy - 5), PointF(cx + 5, cy - 3.2f), PointF(cx + 5, cy + 2.5f), PointF(cx + 5, cy + 2.6f) }; g.DrawLines(&p, v, 5); }
     }
 }
-const float TOP_Y = 19 + CAP, CLOCK_H = 21, TOP_H = CLK + 126;      // 초마다 바뀌는 곳(현재 시각, 상태, 오늘 시간, 다음 목표)의 세로 범위. CLOCK_H는 그중 현재 시각
+const float TOP_Y = 19 + CAP, CLOCK_H = 21, CLOCK_W = 78, TOP_H = 126;      // 현재 시각 줄의 위와 높이, 시, 분, 초 숫자의 폭. 그 줄 아래의 TOP_H는 그리는 동안 바뀌는 곳(상태, 오늘 시간, 다음 목표)
 enum Part { ALL, TOP_ONLY, CLOCK_ONLY };
 static W g_date, g_clock;                // 화면에 보이는 현재 날짜와 시각
 static i64 updateClock() {               // 바꾸고, 다음 초까지 남은 시간(ms)을 돌려준다
     SYSTEMTIME t; GetLocalTime(&t); wchar_t b[48]; swprintf(b, 48, L"%d년 %d월 %d일 %lc요일", t.wYear, t.wMonth, t.wDay, L"일월화수목금토"[t.wDayOfWeek % 7]); g_date = b; swprintf(b, 48, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond); g_clock = b; return 1000 - t.wMilliseconds;
 }
-static void drawClock(Graphics &g) {     // 숫자마다 같은 폭을 써서 초가 바뀌어도 흔들리지 않는다
-    float cw = textW(g, L"0", g_bold, 15), x = PAD + L.in - 6 * cw - 2 * 6; text(g, L"지금", g_med, 12, PAD, TOP_Y + 3, SUB); text(g, g_date, g_med, 13, PAD + 28, TOP_Y + 2, TX);
+static void drawClock(Graphics &g, bool date) {     // 숫자마다 같은 폭을 써서 초가 바뀌어도 흔들리지 않는다
+    float cw = textW(g, L"0", g_bold, 15), x = PAD + L.in - 6 * cw - 2 * 6; if (date) { text(g, L"지금", g_med, 12, PAD, TOP_Y + 3, SUB); text(g, g_date, g_med, 13, PAD + 28, TOP_Y + 2, TX); }
     for (wchar_t c : g_clock) { float w = c == L':' ? 6 : cw; text(g, W(1, c), g_bold, 15, x + w / 2, TOP_Y + (c == L':' ? 0.f : 1.f), INK, 1); x += w; }
 }
 static W md(int day, const wchar_t *f) { int y, m, d; civil(day, y, m, d); wchar_t b[32]; swprintf(b, 32, f, m, d); return b; }
@@ -397,7 +397,7 @@ static void drawBar(Graphics &g, int i, i64 mx, float a) {      // 막대 하나
     const float th = t.size() * line; const bool in = h >= th + 9; float y = in ? L.by1 - h + 5 : L.by1 - h - th - 3; for (auto &s : t) { text(g, s, g_med, px, bx + bw / 2, y, fade(in && td ? ONACC : INK, a), 1); y += line; }
 }
 static void drawWidget(Graphics &g, Part part = ALL) {     // drawCard 위에 그린다. 그 밖에는 초마다 바뀌는 곳만
-    i64 t = now(); float in = ease(prog(g_intro, 900)); g.TranslateTransform(L.mg, L.mg); if (part == ALL) drawCaption(g); drawClock(g); if (part == CLOCK_ONLY) return;
+    i64 t = now(); float in = ease(prog(g_intro, 900)); g.TranslateTransform(L.mg, L.mg); if (part == ALL) drawCaption(g); if (part != TOP_ONLY) drawClock(g, part == ALL); if (part == CLOCK_ONLY) return;
     i64 td = g_log.day(g_day);
     // 제목과 상태
     text(g, g_demo ? L"체험 모드, 60배속" : L"오늘 그림 그린 시간", g_med, 14, PAD, 23 + TOP, SUB);
@@ -470,7 +470,7 @@ static void paint(bool full = true, bool clockOnly = false) {     // full이 아
     if (memcmp(rest, now7, sizeof rest)) { memcpy(rest, now7, sizeof rest); full = true; }
     if (full && !g_card && !g_max) { g_card = new Canvas(winW(), winH()); drawCard(*g_card->g); g_card->g->Flush(FlushIntentionSync); }      // 최대화하면 한 가지 색뿐이라 필요 없다
     Canvas &c = *g_view; RECT r = { 0, 0, c.w, c.h };
-    if (!full) r = { (LONG)((L.mg + 4) * g_scale), (LONG)((L.mg + TOP_Y) * g_scale), min((LONG)c.w, (LONG)((L.mg + PAD + L.in + 8) * g_scale)), min((LONG)c.h, (LONG)((L.mg + TOP_Y + (clockOnly ? CLOCK_H : TOP_H)) * g_scale)) };
+    if (!full) { const float right = L.mg + PAD + L.in, x = clockOnly ? right - CLOCK_W : L.mg + 4, y = L.mg + TOP_Y + (clockOnly ? 0 : CLK), h = clockOnly ? CLOCK_H : TOP_H; r = { (LONG)(x * g_scale), (LONG)(y * g_scale), min((LONG)c.w, (LONG)((right + 8) * g_scale)), min((LONG)c.h, (LONG)((y + h) * g_scale)) }; }
     c.g->Flush(FlushIntentionSync); const DWORD bg = BG.GetValue();
     for (LONG y = r.top; y < r.bottom; y++) { size_t at = ((size_t)y * c.w + r.left) * 4, n = (size_t)(r.right - r.left) * 4; if (full && g_card) memcpy((BYTE *)c.bits + at, (BYTE *)g_card->bits + at, n); else std::fill_n((DWORD *)((BYTE *)c.bits + at), n / 4, bg); }
     GraphicsState gs = c.g->Save(); if (!full) { c.g->ResetTransform(); c.g->SetClip(Rect(r.left, r.top, r.right - r.left, r.bottom - r.top)); c.g->ScaleTransform(g_scale, g_scale); }
@@ -739,7 +739,7 @@ static void tick() {
     updateQuote(); static W clock; i64 rest = updateClock(); const bool sec = clock != g_clock; clock = g_clock;
     bool whole = t - g_intro < 950 || t - g_pressT < FLASH_MS + 40 || t - g_chart < 1000 || t - g_quoteT < 550, anim = whole || t - g_roll < 350;
     W s = std::to_wstring(v / 1000) + (g_track.counting ? L"a" : L"b") + (noTablet() ? L"n" : L"t") + (t - g_penSeen < 2000 && !g_front ? L"o" : L"i") + (saveBad() ? L"x" : L"") + std::to_wstring(g_hot) + L"," + std::to_wstring(g_hotBar) + (g_hover ? L"h" : L"");
-    guideTick(); stepMini(); static i64 painted; if (g_resizing) { static SIZE ls; static POINT lp; if (ls.cx != g_size.cx || ls.cy != g_size.cy || lp.x != g_pos.x || lp.y != g_pos.y) { ls = g_size; lp = g_pos; paint(); } } else if (anim || (s != sig && (!g_track.counting || t - painted >= 100))) { sig = s; painted = t; paint(whole); } else if (sec) paint(false, true);      // 쉬는 동안에는 현재 시각 한 줄만 고친다
+    guideTick(); stepMini(); static i64 painted; if (g_resizing) { static SIZE ls; static POINT lp; if (ls.cx != g_size.cx || ls.cy != g_size.cy || lp.x != g_pos.x || lp.y != g_pos.y) { ls = g_size; lp = g_pos; paint(); } } else if (anim || (s != sig && (!g_track.counting || t - painted >= 100))) { sig = s; painted = t; paint(whole); if (sec && !whole) paint(false, true); } else if (sec) paint(false, true);      // 현재 시각은 초가 바뀔 때 그 숫자만 고친다
     if (!whole && !g_hover && !g_resizing && g_card) dropCard();       // 부분만 고칠 때는 바탕색이면 되므로 메모리를 돌려준다
     stepToast();
     UINT want = anim || g_resizing || g_toastT >= 0 ? 15 : (g_demo && g_track.counting) || (g_guide && !g_prac.down.empty()) ? 40 : g_track.counting || g_hover || g_guide || g_unlock ? 100 : 200; if (want == 200 && !g_hidden && rest < 200) want = (UINT)rest + 2;      // 초가 바뀌는 때에 맞춰 깨어난다
