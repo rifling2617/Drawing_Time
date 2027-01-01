@@ -642,7 +642,13 @@ static bool deskCovers() {               // 바탕화면 창이 큰 창보다 �
     return false;
 }
 static void toTop() { SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, ZF); SetWindowPos(g_wnd, HWND_NOTOPMOST, 0, 0, 0, 0, ZF); g_raised = false; }      // 보통 창들 가운데 맨 앞
+static void behind(HWND f) {             // 바탕화면 보기 전에 큰 창 앞에 있던 창 바로 뒤로 보낸다
+    HWND at = f; for (HWND h : g_above) if (IsWindowVisible(h) && !IsIconic(h)) { at = h; break; }
+    if (!(GetWindowLongW(at, GWL_EXSTYLE) & WS_EX_TOPMOST)) SetWindowPos(g_wnd, at, 0, 0, 0, 0, ZF);
+}
 static void order() {
+    static HWND backF; static i64 backT;      // 바탕화면 보기가 끝날 때 Windows는 창을 하나씩 되살린다. 먼저 자리를 잡으면 늦게 살아난 창이 큰 창 앞에 놓이므로, 앞 창이 그대로면 잠시 뒤 한 번 더 맞춘다
+    if (backF && now() - backT > 700) { HWND f = backF; backF = 0; if (!g_raised && !g_hidden && GetForegroundWindow() == f) behind(f); }
     if (g_hover) { POINT p; GetCursorPos(&p); if (WindowFromPoint(p) != g_wnd) { g_hover = false; g_hot = H_NONE; g_hotBar = -1; } }     // 벗어남 알림을 놓쳐도 가리킨 표시가 남지 않게
     if (!g_raised) {
         if (!g_desktop || g_hidden || !deskCovers()) return;
@@ -651,8 +657,7 @@ static void order() {
     }
     HWND f = GetForegroundWindow(); DWORD pid = 0; wchar_t c[32] = L""; if (!f) return; GetWindowThreadProcessId(f, &pid); GetClassNameW(f, c, 32);
     if (pid == GetCurrentProcessId() || isDesk(c) || !wcscmp(c, L"Shell_TrayWnd")) return;      // 아직 바탕화면을 보는 중
-    toTop(); HWND at = f; for (HWND h : g_above) if (IsWindowVisible(h) && !IsIconic(h)) { at = h; break; }
-    if (!(GetWindowLongW(at, GWL_EXSTYLE) & WS_EX_TOPMOST)) SetWindowPos(g_wnd, at, 0, 0, 0, 0, ZF);
+    toTop(); behind(f); backF = f; backT = now();
 }
 
 static void taskButton(bool on);
