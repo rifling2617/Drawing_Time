@@ -851,6 +851,9 @@ static void shots() {
     g_demo = false; g_scale = 2; for (int v = 0; v < THEME_N * 2; v++) {      // 테마 전부. a는 한 주, b는 한 달, c는 설정
         g_theme = v / 2; g_dark = v % 2; setColors(); g_track.counting = true; g_log.ms[g_day] = 134 * 60000 + 27000; wchar_t n[24]; for (int w = 0; w < 2; w++) { g_month = w; swprintf(n, 24, L"theme%d%lc%lc.png", g_theme, g_dark ? L'd' : L'l', L"ab"[w]); shot(n, winW(), winH(), drawAll); } g_month = false;
         g_setTab = 0; g_setY = 0; g_clear = 20; swprintf(n, 24, L"theme%d%lcc.png", g_theme, g_dark ? L'd' : L'l'); shot(n, SW, 1420, [](Graphics &g) { drawSettings(g, 1420); }); g_clear = 0; } g_theme = 0; g_dark = false; setColors(); g_track.counting = false; g_demo = true; g_scale = 1;
+    { const int day = g_day; const auto ms = g_log.ms; g_scale = 2; for (int v = 0; v < 6; v++) {      // 초 표시, 오지 않은 날(주, 달의 처음과 끝), X의 안내
+        g_day = v < 2 ? dayOf(2027, 1, 2) : v == 2 ? dayOf(2027, 1, 30) : v == 3 ? dayOf(2027, 1, 29) : dayOf(2027, 1, 13); g_month = v > 0 && v < 5; g_log.ms.clear(); for (int d = g_day - 30; d < g_day; d++) g_log.ms[d] = d % 3 ? (d % 5) * 20 * 60000LL : 17000; if (v < 2) { g_log.ms.clear(); g_log.ms[g_day - 4] = 12000; } g_log.ms[g_day] = v < 2 ? 45000 : 3000000;
+        g_hot = v == 0 || v == 5 ? H_CLOSE : H_NONE; g_hotBar = v == 4 ? 20 : -1; wchar_t n[16]; swprintf(n, 16, L"f%d.png", v); shot(n, winW(), winH(), drawAll); } g_hot = H_NONE; g_hotBar = -1; g_month = false; g_day = day; g_log.ms = ms; g_scale = 1; }
     int k = 0; for (int i : { 0, 14, 34, 74, 90, (int)ARRAYSIZE(QUOTES) - 2 }) { g_quote = i; wchar_t n[16]; swprintf(n, 16, L"q%d.png", k++); g_log.ms[g_day] = 134 * 60000 + 27000; shot(n, winW(), winH(), drawAll); }
 }
 #endif
