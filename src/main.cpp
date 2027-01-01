@@ -651,7 +651,7 @@ static void closeBig() {
 }
 static void raise() {
     if (g_hidden) { g_hidden = false; clampPos(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); taskButton(getNum(L"taskbar", 1)); }
-    toTop(); SetForegroundWindow(g_wnd);
+    SetForegroundWindow(g_wnd); if (GetForegroundWindow() == g_wnd) { SetWindowPos(g_wnd, HWND_TOP, 0, 0, 0, 0, ZF); if (g_raised) toTop(); } else toTop();      // 앞 창이 되는 것을 Windows가 막으면 순서만이라도 맨 앞에 둔다
 }
 
 // ---- 작업 표시줄 버튼: 늘 최소화된 빈 창이 버튼만 맡는다. 큰 창은 바탕화면 위젯으로 남는다 ----
