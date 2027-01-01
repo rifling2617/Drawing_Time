@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Taebit. SPDX-License-Identifier: GPL-3.0-or-later (전문은 LICENSE)
+// Copyright (C) 2026 lantern. SPDX-License-Identifier: GPL-3.0-or-later (전문은 LICENSE)
 // Drawing_Time: 그림 프로그램에서 펜으로 실제로 그린 시간만 재서 바탕화면에 보여 준다.
 // 입력은 듣기만 한다(Raw Input). 키보드, 화면, 창 제목, 펜 좌표를 기록하지 않는다. 네트워크는 최신 버전을 확인할 때만 쓴다(update.h).
 // 마우스를 고르면 그림 프로그램 안에서 왼쪽 버튼을 누른 채 그은 시간도 센다.
@@ -23,6 +23,7 @@ extern "C" {
 #include <string>
 #include <vector>
 #include "core.h"
+#include "theme.h"
 #include "quotes.h"
 using namespace Gdiplus;
 using std::max; using std::min;
@@ -119,14 +120,16 @@ static W exeOf(DWORD pid) {
     wchar_t p[MAX_PATH] = L""; DWORD n = MAX_PATH; HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!h) return L"";
     bool ok = QueryFullProcessImageNameW(h, 0, p, &n); CloseHandle(h); wchar_t *b = wcsrchr(p, L'\\'); return ok ? lower(b ? b + 1 : p) : L"";
 }
+static bool isDesk(const wchar_t *c) { return !wcscmp(c, L"WorkerW") || !wcscmp(c, L"Progman"); }
 static void checkFront() {
     static HWND last; static DWORD lastPid;
-    HWND f = GetForegroundWindow(); DWORD pid = 0; if (f) GetWindowThreadProcessId(f, &pid);
+    static i64 gone = -1; HWND f = GetForegroundWindow(); DWORD pid = 0; if (f) GetWindowThreadProcessId(f, &pid);
+    if (f) gone = -1; else { if (gone < 0) gone = now(); if (now() - gone < 1000) return; }      // 창이 바뀌는 짧은 순간에는 앞 창이 없다고 나온다. 화면이 잠기면 계속 없다
     if (f == last && pid == lastPid) return;
     last = f; lastPid = pid; g_front = g_desktop = false;
     if (!f || pid == GetCurrentProcessId()) return;
     wchar_t c[64] = L""; GetClassNameW(f, c, 64);
-    g_desktop = !wcscmp(c, L"WorkerW") || !wcscmp(c, L"Progman");
+    g_desktop = isDesk(c);
     W e = exeOf(pid); if (e.empty()) return;
     g_front = isApp(e); if (g_front) g_frontName = e;
     static const wchar_t *SHELL[] = { L"explorer.exe", L"searchhost.exe", L"shellexperiencehost.exe", L"startmenuexperiencehost.exe", L"applicationframehost.exe" };
@@ -247,7 +250,16 @@ static void onInput(HRAWINPUT hi) {
 
 // ---- 그리기 도구 ----
 static PrivateFontCollection *g_fonts; static FontFamily *g_med, *g_bold;
-static Color INK(255, 25, 31, 40), SUB(255, 86, 97, 112), LINE(255, 242, 244, 246), BLUE(255, 27, 100, 218), PALE(255, 230, 240, 254), BARS(255, 168, 203, 251);
+static Color BG, LINE, HOV, PALE, EDGE, OFF, INK, TX, SUB, ACC, ONACC, ACCHOT, ACCTX, BARS, BARHOT, TIPBG, RED; static const Color WHITE(255, 255, 255, 255);      // 뜻은 theme.h의 Palette
+static int g_theme, g_clear, g_look; static bool g_dark;      // 색 테마(설정값 "theme"), 창 투명도 %(설정값 "clear"), 모습이 바뀔 때마다 늘어나는 번호, 어두운 모드인지
+const int CLEAR_MAX = 70;                // 이보다 투명하면 창을 찾기 어렵다
+static BYTE winAlpha() { return (BYTE)(255 * (100 - g_clear) / 100); }
+static bool systemDark() { DWORD v = 1, s = sizeof v; return !RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, 0, &v, &s) && !v; }
+static int pickTheme(DWORD v) { return v < THEME_N ? (int)v : THEME_SYSTEM; }
+static void setColors() {
+    const Palette p = palette(g_theme, g_dark); auto c = [](Rgb v) { return Color(255, (BYTE)v.r, (BYTE)v.g, (BYTE)v.b); }; g_look++;
+    BG = c(p.bg); LINE = c(p.fill); HOV = c(p.hov); PALE = c(p.pale); EDGE = c(p.edge); OFF = c(p.off); INK = c(p.ink); TX = c(p.tx); SUB = c(p.sub); ACC = c(p.acc); ONACC = c(p.onAcc); ACCHOT = c(p.accHot); ACCTX = c(p.accTx); BARS = c(p.bar); BARHOT = c(p.barHot); TIPBG = c(p.tip); RED = c(p.red);
+}
 static Color fade(Color c, float a) { return Color((BYTE)(c.GetA() * clamp01(a)), c.GetR(), c.GetG(), c.GetB()); }
 static void loadFonts() {
     g_fonts = new PrivateFontCollection;
@@ -282,6 +294,8 @@ static void rrect(GraphicsPath &p, float x, float y, float w, float h, float r, 
     p.CloseFigure();
 }
 static void box(Graphics &g, float x, float y, float w, float h, float r, Color c, bool sq = false) { if (w <= 0 || h <= 0) return; GraphicsPath p; rrect(p, x, y, w, h, r, sq); SolidBrush b(c); g.FillPath(&b, &p); }
+const i64 FLASH_MS = 380;                // 누른 버튼에 강조색이 번쩍였다가 사라지는 시간
+static void flash(Graphics &g, RectF r, float rad, i64 since) { float p = prog(since, FLASH_MS); if (p < 1) { Color c = fade(ACCTX, .45f * (1 - ease(p))); box(g, r.X, r.Y, r.Width, r.Height, rad, c); } }
 static const Font &fontOf(FontFamily *f, float px) {      // 글꼴은 만드는 비용이 커서 한 번 만든 것을 계속 쓴다. 크기는 열 가지 남짓이다
     struct E { FontFamily *f; float px; Font *o; }; static std::vector<E> all; for (auto &e : all) if (e.f == f && e.px == px) return *e.o;
     all.push_back({ f, px, new Font(f, px, FontStyleRegular, UnitPixel) }); return *all.back().o;
@@ -310,24 +324,25 @@ static std::vector<W> wrap(Graphics &g, const W &s, FontFamily *f, float px, flo
 
 // ---- 위젯 ----
 // 창 크기에 맞춰 배치와 확대율을 정한다. 세로로 길면 한 줄, 가로로 넓으면 두 칸(왼쪽 시간, 오른쪽 그래프와 명언). 남는 자리는 그래프가 쓴다
-const float MG = 20, PAD = 24, QUOTE_H = 112, CAP = 22, P_W = 320, P_H = 530, W_W = 640, W_H = 320, Z_MIN = .7f, Z_MAX = 2;      // CAP: 창 버튼 줄
-struct Layout { float z, mg, w, h, in, x1, box, by0, by1, quote; };       // 확대율, 그림자 여백, 카드 크기, 한 칸의 폭, 그래프 칸의 왼쪽, 주와 달, 그래프 위아래, 명언
+const float MG = 20, PAD = 24, QUOTE_H = 128, CAP = 22, CLK = 26, TOP = CAP + CLK, BOX_H = 82, SEC = 10, P_W = 320, P_H = 630, W_W = 640, W_H = 370, Z_MIN = .7f, Z_MAX = 2;      // CAP: 창 버튼 줄, CLK: 현재 시각 줄, BOX_H: 주와 달 칸의 높이, SEC: 그래프 테두리 안쪽 여백
+struct Layout { float z, mg, w, h, in, x1, box, sec, by0, by1, quote; };       // 확대율, 그림자 여백, 카드 크기, 한 칸의 폭, 그래프 칸의 왼쪽, 주와 달, 그래프 테두리의 위, 막대의 위아래, 명언
 static SIZE g_size; static bool g_max; static Layout L;                    // g_size: 그림자까지 포함한 창 크기(픽셀)
 static void layout() {
     float mg = g_max ? 0 : MG, w = g_size.cx / g_scale, h = g_size.cy / g_scale, zp = min(w / (P_W + 2 * mg), h / (P_H + 2 * mg)), zw = min(w / (W_W + 2 * mg), h / (W_H + 2 * mg)), z = min(Z_MAX, max(zp, zw)); bool wide = zw > zp;
     L.z = z; L.mg = mg; L.w = w / z - 2 * mg; L.h = h / z - 2 * mg; L.in = wide ? (L.w - 2 * PAD - 32) / 2 : L.w - 2 * PAD; L.x1 = wide ? PAD + L.in + 32 : PAD;
-    L.quote = L.h - PAD - QUOTE_H; L.box = wide ? L.h - PAD - 66 : 154 + CAP; L.by0 = wide ? 84.f : 262 + CAP; L.by1 = L.quote - 36;
+    L.quote = L.h - PAD - QUOTE_H; L.box = wide ? L.h - PAD - BOX_H : 154 + TOP; L.sec = wide ? 42.f : L.box + BOX_H + 12; L.by0 = L.sec + 36; L.by1 = L.quote - 12 - 40;
 }
 static bool g_month; static int g_quote, g_skip, g_quoteMin = QUOTE_DEF; static i64 g_quoteT = -10000;
+static Hit g_press; static i64 g_pressT = -10000;      // 방금 누른 단추
 static i64 g_intro, g_chart, g_roll = -10000; static W g_heroCur, g_heroPrev; static Hit g_hot; static int g_hotBar = -1; static bool g_hover;
 static void setQuoteMin(int m) { g_quoteMin = m; setNum(L"quoteMin", m); }      // 설정값 "quoteMin"(분)은 직접 고를 때만 저장한다
 static float winW() { return L.w + 2 * L.mg; }
 static float winH() { return L.h + 2 * L.mg; }
 static int bars() { return g_month ? monthDays(g_day) : 7; }
 static int firstDay() { return g_month ? monthStart(g_day) : weekStart(g_day); }
-static void barRect(int i, float &x, float &w) { float slot = L.in / bars(); w = g_month ? slot - 2 : min(40.f, slot * .57f); x = L.x1 + slot * i + (slot - w) / 2; }
+static void barRect(int i, float &x, float &w) { float slot = (L.in - 2 * SEC) / bars(); w = g_month ? slot - 2 : min(64.f, slot - 4); x = L.x1 + SEC + slot * i + (slot - w) / 2; }
 
-static const wchar_t *QUOTE_HINT = L"누르면 바뀝니다";
+static const wchar_t *QUOTE_HINT = L"누르면 명언이 바뀝니다";
 static void drawTabletIcon(Graphics &g, float cx, float cy, Color c) {
     GraphicsPath p; rrect(p, cx - 34, cy - 20, 60, 42, 7); Pen n(c, 3); n.SetStartCap(LineCapRound); n.SetEndCap(LineCapRound); g.DrawPath(&n, &p); box(g, cx - 27, cy - 5, 4, 12, 2, c);
     PointF v[4] = { PointF(cx - 12, cy + 9), PointF(cx - 4, cy - 1), PointF(cx + 1, cy + 8), PointF(cx + 9, cy + 1) }; g.DrawCurve(&n, v, 4); Pen t(c, 5); t.SetStartCap(LineCapRound); t.SetEndCap(LineCapTriangle); g.DrawLine(&t, cx + 34, cy - 28, cx + 13, cy - 3);
@@ -338,9 +353,9 @@ static void drawGear(Graphics &g, float cx, float cy, Color c) {
 }
 static W hero(i64 ms) { return hm(ms); }
 static void drawCard(Graphics &g) {
-    if (!L.mg) { g.Clear(Color(255, 255, 255, 255)); return; }                 // 최대화하면 그림자와 둥근 모서리가 없다
+    if (!L.mg) { g.Clear(BG); return; }                 // 최대화하면 그림자와 둥근 모서리가 없다
     for (int i = 10; i > 0; i--) box(g, MG - i * 1.5f, MG - i * 1.5f + 5, L.w + i * 3.f, L.h + i * 3.f, 24 + i * 1.5f, Color(3, 20, 30, 50));
-    box(g, MG, MG, L.w, L.h, 24, Color(255, 255, 255, 255));
+    box(g, MG, MG, L.w, L.h, 24, BG);
 }
 static int g_update;                     // 새 버전 번호. 0이면 없음
 static W updateName() { return L"v" + std::to_wstring(g_update); }
@@ -350,29 +365,48 @@ static float btnX(int i) { return L.w - (L.mg ? 12 : 0) - BTN * (3 - i); }
 static void drawCaption(Graphics &g) {   // 최소화, 최대화, 닫기
     if (g_update) {                      // 새 버전이 있으면 이름 자리에 다운로드 페이지를 여는 단추를 둔다
         W s = L"새 버전 " + updateName() + L" 받기"; g_updateW = textW(g, s, g_med, 12) + 20; bool hot = g_hot == H_UPDATE;
-        box(g, PAD - 6, 9, g_updateW, 24, 12, hot ? BLUE : PALE); text(g, s, g_med, 12, PAD + 4, 13, hot ? Color(255, 255, 255, 255) : BLUE);
+        box(g, PAD - 6, 9, g_updateW, 24, 12, hot ? ACC : PALE); text(g, s, g_med, 12, PAD + 4, 13, hot ? ONACC : ACCTX); if (g_press == H_UPDATE) flash(g, RectF(PAD - 6, 9, g_updateW, 24), 12, g_pressT);
     } else text(g, L"Drawing_Time", g_med, 11, PAD, 14, SUB);
     for (int i = 0; i < 3; i++) {
         float x = btnX(i), cx = floorf(x + BTN / 2), cy = 21; bool hot = g_hot == H_MIN + i; if (hot) box(g, x + 1, 7, BTN - 2, 28, 8, i == 2 ? Color(255, 232, 17, 35) : LINE);
-        Pen p(hot && i == 2 ? Color(255, 255, 255, 255) : Color(255, 78, 89, 104), 1.2f);
+        if (g_press == H_MIN + i) flash(g, RectF(x + 1, 7, BTN - 2, 28), 8, g_pressT);
+        Pen p(hot && i == 2 ? WHITE : TX, 1.2f);
         if (i == 0) g.DrawLine(&p, cx - 5, cy, cx + 5, cy);
         else if (i == 2) { g.DrawLine(&p, cx - 5, cy - 5, cx + 5, cy + 5); g.DrawLine(&p, cx + 5, cy - 5, cx - 5, cy + 5); }
         else if (!g_max) { GraphicsPath q; rrect(q, cx - 5, cy - 5, 10, 10, 2); g.DrawPath(&p, &q); }
         else { GraphicsPath q; rrect(q, cx - 5, cy - 3, 8, 8, 2); g.DrawPath(&p, &q); PointF v[5] = { PointF(cx - 2.5f, cy - 5), PointF(cx + 3, cy - 5), PointF(cx + 5, cy - 3.2f), PointF(cx + 5, cy + 2.5f), PointF(cx + 5, cy + 2.6f) }; g.DrawLines(&p, v, 5); }
     }
 }
-const float TOP_Y = 23 + CAP, TOP_H = 122;      // 초마다 바뀌는 곳(상태, 오늘 시간, 다음 목표)의 세로 범위
-static void drawWidget(Graphics &g, bool topOnly = false) {     // drawCard 위에 그린다. topOnly면 초마다 바뀌는 곳만
-    i64 t = now(); float in = ease(prog(g_intro, 900)); g.TranslateTransform(L.mg, L.mg); if (!topOnly) drawCaption(g);
+const float TOP_Y = 19 + CAP, CLOCK_H = 21, TOP_H = CLK + 126;      // 초마다 바뀌는 곳(현재 시각, 상태, 오늘 시간, 다음 목표)의 세로 범위. CLOCK_H는 그중 현재 시각
+enum Part { ALL, TOP_ONLY, CLOCK_ONLY };
+static W g_date, g_clock;                // 화면에 보이는 현재 날짜와 시각
+static i64 updateClock() {               // 바꾸고, 다음 초까지 남은 시간(ms)을 돌려준다
+    SYSTEMTIME t; GetLocalTime(&t); wchar_t b[48]; swprintf(b, 48, L"%d년 %d월 %d일 %lc요일", t.wYear, t.wMonth, t.wDay, L"일월화수목금토"[t.wDayOfWeek % 7]); g_date = b; swprintf(b, 48, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond); g_clock = b; return 1000 - t.wMilliseconds;
+}
+static void drawClock(Graphics &g) {     // 숫자마다 같은 폭을 써서 초가 바뀌어도 흔들리지 않는다
+    float cw = textW(g, L"0", g_bold, 15), x = PAD + L.in - 6 * cw - 2 * 6; text(g, L"지금", g_med, 12, PAD, TOP_Y + 3, SUB); text(g, g_date, g_med, 13, PAD + 28, TOP_Y + 2, TX);
+    for (wchar_t c : g_clock) { float w = c == L':' ? 6 : cw; text(g, W(1, c), g_bold, 15, x + w / 2, TOP_Y + (c == L':' ? 0.f : 1.f), INK, 1); x += w; }
+}
+static W md(int day, const wchar_t *f) { int y, m, d; civil(day, y, m, d); wchar_t b[32]; swprintf(b, 32, f, m, d); return b; }
+static W weekText(int day) { int a = weekStart(day); return md(a, L"%d월 %d일") + L"~" + md(a + 6, L"%d월 %d일"); }
+static W monthText(int day) { int y, m, d; civil(day, y, m, d); return std::to_wstring(y) + L"년 " + std::to_wstring(m) + L"월"; }
+static void drawBar(Graphics &g, int i, i64 mx, float a) {      // 막대 하나와 그 안의 시간. 막대가 낮아 글자가 안 들어가면 바로 위에 적는다
+    const int day = firstDay() + i; const i64 v = g_log.day(day); const bool td = day == g_day; float bx, bw; barRect(i, bx, bw); const float h = v ? max(3.f, (L.by1 - L.by0) * v / mx) * a : 0;
+    box(g, bx, L.by1 - h, bw, h, min(5.f, bw / 2), td ? g_hotBar == i ? ACCHOT : ACC : g_hotBar == i ? BARHOT : BARS, true); if (g_month || day > g_day) return;      // 오지 않은 날에는 적지 않는다
+    const float px = 11, line = 13; i64 m = v / 60000; std::vector<W> t; if (m < 60 || textW(g, hm(v), g_med, px) <= bw - 6) t.push_back(hm(v)); else { t.push_back(hm(m / 60 * 3600000)); if (m % 60) t.push_back(hm(m % 60 * 60000)); }
+    const float th = t.size() * line; const bool in = h >= th + 9; float y = in ? L.by1 - h + 5 : L.by1 - h - th - 3; for (auto &s : t) { text(g, s, g_med, px, bx + bw / 2, y, fade(in && td ? ONACC : INK, a), 1); y += line; }
+}
+static void drawWidget(Graphics &g, Part part = ALL) {     // drawCard 위에 그린다. 그 밖에는 초마다 바뀌는 곳만
+    i64 t = now(); float in = ease(prog(g_intro, 900)); g.TranslateTransform(L.mg, L.mg); if (part == ALL) drawCaption(g); drawClock(g); if (part == CLOCK_ONLY) return;
     i64 td = g_log.day(g_day);
     // 제목과 상태
-    text(g, g_demo ? L"체험 모드, 60배속" : L"오늘 그린 시간", g_med, 14, PAD, 23 + CAP, SUB);
+    text(g, g_demo ? L"체험 모드, 60배속" : L"오늘 그림 그린 시간", g_med, 14, PAD, 23 + TOP, SUB);
     bool on = g_track.counting; W st = saveBad() ? L"저장 안 됨" : on ? L"그리는 중" : t - g_penSeen < 2000 && !g_front ? L"그림 프로그램 밖" : noTablet() ? L"태블릿 없음" : L"쉬는 중";
-    const float R = PAD + L.in - 26; float sw = textW(g, st, g_med, 12); text(g, st, g_med, 12, R - sw, 24 + CAP, SUB);
-    { SolidBrush b(on ? BLUE : Color(255, 201, 205, 210)); g.FillEllipse(&b, R - sw - 13, 28.f + CAP, 7.f, 7.f); }
-    drawGear(g, PAD + L.in - 7, 31.5f + CAP, g_hot == H_GEAR ? INK : SUB);
+    const float R = PAD + L.in - 26; float sw = textW(g, st, g_med, 12); text(g, st, g_med, 12, R - sw, 24 + TOP, SUB);
+    { SolidBrush b(on ? ACC : OFF); g.FillEllipse(&b, R - sw - 13, 28.f + TOP, 7.f, 7.f); }
+    drawGear(g, PAD + L.in - 7, 31.5f + TOP, g_hot == H_GEAR ? INK : SUB); if (g_press == H_GEAR) flash(g, RectF(PAD + L.in - 18, 20.5f + TOP, 22, 22), 11, g_pressT);
     // 오늘 시간: 바뀐 숫자만 위로 굴러 올라간다
-    W cur = hero((i64)(td * in)); float x = PAD, y = 46 + CAP, rp = in < 1 ? 1 : ease(prog(g_roll, 320)), cell = textW(g, L"0", g_bold, 40);
+    W cur = hero((i64)(td * in)); float x = PAD, y = 46 + TOP, rp = in < 1 ? 1 : ease(prog(g_roll, 320)), cell = textW(g, L"0", g_bold, 40);
     for (size_t i = 0; i < cur.size(); i++) {
         wchar_t c = cur[i]; bool num = c >= L'0' && c <= L'9'; float px = num ? 40 : 28, w = num ? cell : c == L' ' ? 8 : textW(g, W(1, c), g_bold, px); float yy = num ? y : y + 11;
         bool roll = num && rp < 1 && g_heroPrev.size() == cur.size() && g_heroPrev[i] != c;
@@ -385,62 +419,62 @@ static void drawWidget(Graphics &g, bool topOnly = false) {     // drawCard 위�
     { wchar_t s[8]; swprintf(s, 8, L"%02d", (int)((i64)(td * in) / 1000 % 60)); float cw = textW(g, L"0", g_med, 18); x += 6;
       text(g, W(1, s[0]), g_med, 18, x + cw / 2, y + 21, SUB, 1); text(g, W(1, s[1]), g_med, 18, x + cw * 1.5f, y + 21, SUB, 1); text(g, L"초", g_med, 14, x + cw * 2 + 1, y + 24, SUB); }
     // 다음 목표
-    box(g, PAD, 108 + CAP, L.in, 8, 4, PALE); float f = (float)(td % GOAL_MS) / GOAL_MS * in; if (f > 0) box(g, PAD, 108 + CAP, max(8.f, L.in * f), 8, 4, BLUE);
+    box(g, PAD, 108 + TOP, L.in, 8, 4, PALE); float f = (float)(td % GOAL_MS) / GOAL_MS * in; if (f > 0) box(g, PAD, 108 + TOP, max(8.f, L.in * f), 8, 4, ACC);
     i64 left = GOAL_MS - td % GOAL_MS;
-    if (noTablet()) text(g, L"마우스로 그리면 톱니바퀴에서 [마우스] 선택", g_med, 12, PAD, 124 + CAP, SUB);
-    else text(g, hm((td / GOAL_MS + 1) * GOAL_MS) + L" 목표까지 " + (left < 60000 ? W(L"1분 미만") : hm((left + 59999) / 60000 * 60000)), g_med, 12, PAD, 124 + CAP, SUB);
-    if (topOnly) return;
-    // 주와 달
+    if (noTablet()) text(g, L"마우스로 그리면 톱니바퀴에서 [마우스] 선택", g_med, 12, PAD, 124 + TOP, SUB);
+    else text(g, hm((td / GOAL_MS + 1) * GOAL_MS) + L" 목표까지 " + (left < 60000 ? W(L"1분 미만") : hm((left + 59999) / 60000 * 60000)), g_med, 12, PAD, 124 + TOP, SUB);
+    if (part != ALL) return;
+    // 주와 달. 어느 주, 어느 달인지도 적는다
     for (int k = 0; k < 2; k++) {
         float bx = PAD + k * (L.in + 8) / 2, bw = (L.in - 8) / 2; bool sel = (k == 1) == g_month, hot = g_hot == (k ? H_MONTH : H_WEEK);
-        box(g, bx, L.box, bw, 66, 16, sel ? PALE : hot ? Color(255, 234, 237, 240) : LINE);
-        text(g, k ? L"이번 달" : L"이번 주", g_med, 12, bx + 14, L.box + 11, SUB); text(g, hm((i64)((k ? g_log.month(g_day) : g_log.week(g_day)) * in)), g_bold, 17, bx + 14, L.box + 31, INK);
+        box(g, bx, L.box, bw, BOX_H, 16, sel ? PALE : hot ? HOV : LINE); if (g_press == (k ? H_MONTH : H_WEEK)) flash(g, RectF(bx, L.box, bw, BOX_H), 16, g_pressT);
+        text(g, k ? L"이번 달" : L"이번 주", g_med, 12, bx + 12, L.box + 10, sel ? ACCTX : SUB); text(g, k ? monthText(g_day) : weekText(g_day), g_med, 11, bx + 12, L.box + 28, TX); text(g, hm((i64)((k ? g_log.month(g_day) : g_log.week(g_day)) * in)), g_bold, 17, bx + 12, L.box + 48, INK);
     }
-    // 그래프. 값 표시는 가리킨 막대, 없으면 오늘 하나만
+    // 그래프. 다른 칸과 섞이지 않게 테두리를 두른다
+    { GraphicsPath p; rrect(p, L.x1 + .6f, L.sec + .6f, L.in - 1.2f, L.quote - 12 - L.sec - 1.2f, 16); Pen n(EDGE, 1.2f); g.DrawPath(&n, &p); }
     int n = bars(), d0 = firstDay(); i64 mx = 60 * 60000; for (int i = 0; i < n; i++) mx = max(mx, g_log.day(d0 + i));
-    { Pen p(Color(255, 229, 232, 235), 1); g.DrawLine(&p, L.x1, L.by1 + .5f, L.x1 + L.in, L.by1 + .5f); }
+    text(g, g_month ? L"날짜별 그림 그린 시간" : L"요일별 그림 그린 시간", g_med, 12, L.x1 + SEC + 4, L.sec + 10, SUB);
+    if (g_month) { int d = g_hotBar >= 0 ? d0 + g_hotBar : g_day; text(g, std::to_wstring(d - d0 + 1) + L"일 " + hm(g_log.day(d)), g_med, 12, L.x1 + L.in - SEC - 4, L.sec + 10, INK, 2); }      // 한 달은 막대가 좁아 가리킨 날(없으면 오늘)만 적는다
+    { Pen p(EDGE, 1); g.DrawLine(&p, L.x1 + SEC, L.by1 + .5f, L.x1 + L.in - SEC, L.by1 + .5f); }
     for (int i = 0; i < n; i++) {
-        float bx, bw; barRect(i, bx, bw); i64 v = g_log.day(d0 + i); bool td2 = d0 + i == g_day; int lab = g_hotBar >= 0 ? g_hotBar : g_day - d0;
-        float a = ease(clamp01((float)(t - g_chart - i * (g_month ? 12 : 45)) / 550)), h = v ? max(3.f, (L.by1 - L.by0) * v / mx) * a : 0;
-        box(g, bx, L.by1 - h, bw, h, min(4.f, bw / 2), td2 ? BLUE : g_hotBar == i ? Color(255, 120, 172, 249) : BARS, true);
-        int yy, mm, dd; civil(d0 + i, yy, mm, dd); W day = g_month ? std::to_wstring(dd) : W(1, L"월화수목금토일"[i]);
-        if (!g_month || dd == 1 || dd % 5 == 0) text(g, day, g_med, 11, bx + bw / 2, L.by1 + 7, td2 ? INK : SUB, 1);
-        if (i == lab && (v || g_hotBar >= 0)) { W s = g_hotBar >= 0 && g_month ? std::to_wstring(dd) + L"일 " + hm(v) : hm(v); float tw = textW(g, s, g_med, 11), tx = min(max(bx + bw / 2, L.x1 + tw / 2), L.x1 + L.in - tw / 2); text(g, s, g_med, 11, tx, L.by0 - 20, fade(INK, a), 1); }
+        float bx, bw; barRect(i, bx, bw); bool td2 = d0 + i == g_day; drawBar(g, i, mx, ease(clamp01((float)(t - g_chart - i * (g_month ? 12 : 45)) / 550))); int yy, mm, dd; civil(d0 + i, yy, mm, dd); const float cx = bx + bw / 2;
+        if (!g_month) { text(g, W(1, L"월화수목금토일"[i]), td2 ? g_bold : g_med, 12, cx, L.by1 + 5, td2 ? ACCTX : TX, 1); text(g, md(d0 + i, L"%d/%d"), td2 ? g_bold : g_med, 11, cx, L.by1 + 21, td2 ? ACCTX : SUB, 1); }
+        else if (dd == 1 || dd % 5 == 0) text(g, std::to_wstring(dd), g_med, 11, cx, L.by1 + 10, td2 ? INK : SUB, 1);
     }
     // 명언
-    box(g, L.x1, L.quote, L.in, QUOTE_H, 16, g_hot == H_QUOTE ? Color(255, 234, 237, 240) : LINE); const Quote &q = QUOTES[g_quote]; float a = ease(prog(g_quoteT, 500));
+    box(g, L.x1, L.quote, L.in, QUOTE_H, 16, g_hot == H_QUOTE ? HOV : LINE); if (g_press == H_QUOTE) flash(g, RectF(L.x1, L.quote, L.in, QUOTE_H), 16, g_pressT); const Quote &q = QUOTES[g_quote]; float a = ease(prog(g_quoteT, 500));
     auto l = wrap(g, q.text, g_med, 14, L.in - 32); for (size_t i = 0; i < l.size(); i++) text(g, l[i], g_med, 14, L.x1 + 16, L.quote + 14 + i * 21 + 6 * (1 - a), fade(INK, a));
-    text(g, q.who, g_med, 11, L.x1 + 16, L.quote + QUOTE_H - 26, fade(SUB, a)); text(g, QUOTE_HINT, g_med, 11, L.x1 + L.in - 16, L.quote + QUOTE_H - 26, BLUE, 2);
+    text(g, q.who, g_med, 11, L.x1 + 16, L.quote + QUOTE_H - 44, fade(SUB, a)); text(g, QUOTE_HINT, g_med, 11, L.x1 + L.in - 16, L.quote + QUOTE_H - 24, ACCTX, 2);
 }
 static Hit hitTest(float x, float y, int &bar) {
     x -= L.mg; y -= L.mg; bar = -1; const float r = PAD + L.in; auto in = [](float v, float a, float b) { return v >= a && v < b; };
     if (in(y, 7, 35)) for (int i = 0; i < 3; i++) if (in(x, btnX(i), btnX(i) + BTN)) return (Hit)(H_MIN + i);
     if (g_update && in(y, 9, 33) && in(x, PAD - 6, PAD - 6 + g_updateW)) return H_UPDATE;
-    if (in(y, 36, 48 + CAP) && in(x, r - 22, r + 12)) return H_GEAR;
-    if (in(y, L.box, L.box + 66) && in(x, PAD, r)) return x < PAD + L.in / 2 ? H_WEEK : H_MONTH;
-    if (in(y, L.by0 - 20, L.by1 + 22) && in(x, L.x1, L.x1 + L.in)) { bar = min(bars() - 1, (int)((x - L.x1) / (L.in / bars()))); return H_BAR; }
+    if (in(y, 19 + TOP, 45 + TOP) && in(x, r - 22, r + 12)) return H_GEAR;
+    if (in(y, L.box, L.box + BOX_H) && in(x, PAD, r)) return x < PAD + L.in / 2 ? H_WEEK : H_MONTH;
+    if (in(y, L.sec, L.quote - 12) && in(x, L.x1 + SEC, L.x1 + L.in - SEC)) { bar = min(bars() - 1, (int)((x - L.x1 - SEC) / ((L.in - 2 * SEC) / bars()))); return H_BAR; }
     return in(y, L.quote, L.quote + QUOTE_H) && in(x, L.x1, L.x1 + L.in) ? H_QUOTE : H_NONE;
 }
 static POINT g_pos;
 static bool g_hidden;                     // 최소화했거나 닫아 알림 영역에만 있는 상태. 시간은 계속 잰다
 static int barH() { i64 mx = 60 * 60000; for (int i = 0, n = bars(), d = firstDay(); i < n; i++) mx = max(mx, g_log.day(d + i)); return (int)((L.by1 - L.by0) * L.z * g_scale * 4 * g_log.day(g_day) / mx); }      // 오늘 막대의 높이(1/4픽셀 단위)
-static Canvas *g_view, *g_card;           // 지금 창에 보이는 그림, 그림자와 흰 카드(전체를 거듭 그리는 동안만 둔다)
+static Canvas *g_view, *g_card;           // 지금 창에 보이는 그림, 그림자와 카드 바탕(전체를 거듭 그리는 동안만 둔다)
 static void dropCard() { delete g_card; g_card = 0; }
-static void paint(bool full = true) {     // full이 아니면 초마다 바뀌는 곳만 고친다. 그 밖의 곳에 바뀐 것이 있으면 전체를 그린다
+static void paint(bool full = true, bool clockOnly = false) {     // full이 아니면 초마다 바뀌는 곳만, clockOnly면 그중 현재 시각만 고친다. 그 밖의 곳에 바뀐 것이 있으면 전체를 그린다
     if (g_hidden) { delete g_view; g_view = 0; dropCard(); return; }
-    static SIZE cs; static bool cm; static i64 rest[7]; float keep = g_scale; g_scale *= L.z;
+    static SIZE cs; static bool cm; static int look; static i64 rest[7]; if (look != g_look) { look = g_look; dropCard(); full = true; } float keep = g_scale; g_scale *= L.z;
     if (cs.cx != g_size.cx || cs.cy != g_size.cy || cm != g_max || !g_view) {          
         delete g_view; dropCard(); g_view = new Canvas(winW(), winH()); full = true; cs = g_size; cm = g_max;
     }
     g_scale = keep; const i64 now7[7] = { g_log.week(g_day) / 60000, g_log.month(g_day) / 60000, g_log.day(g_day) / 60000, barH(), g_hot * 100 + g_hotBar, g_day * 2 + g_month, g_quote }; g_scale *= L.z;
     if (memcmp(rest, now7, sizeof rest)) { memcpy(rest, now7, sizeof rest); full = true; }
-    if (full && !g_card && !g_max) { g_card = new Canvas(winW(), winH()); drawCard(*g_card->g); g_card->g->Flush(FlushIntentionSync); }      // 최대화하면 흰색뿐이라 필요 없다
+    if (full && !g_card && !g_max) { g_card = new Canvas(winW(), winH()); drawCard(*g_card->g); g_card->g->Flush(FlushIntentionSync); }      // 최대화하면 한 가지 색뿐이라 필요 없다
     Canvas &c = *g_view; RECT r = { 0, 0, c.w, c.h };
-    if (!full) r = { (LONG)((L.mg + 4) * g_scale), (LONG)((L.mg + TOP_Y) * g_scale), min((LONG)c.w, (LONG)((L.mg + PAD + L.in + 8) * g_scale)), min((LONG)c.h, (LONG)((L.mg + TOP_Y + TOP_H) * g_scale)) };
-    c.g->Flush(FlushIntentionSync);
-    for (LONG y = r.top; y < r.bottom; y++) { size_t at = ((size_t)y * c.w + r.left) * 4, n = (size_t)(r.right - r.left) * 4; if (full && g_card) memcpy((BYTE *)c.bits + at, (BYTE *)g_card->bits + at, n); else memset((BYTE *)c.bits + at, 255, n); }
+    if (!full) r = { (LONG)((L.mg + 4) * g_scale), (LONG)((L.mg + TOP_Y) * g_scale), min((LONG)c.w, (LONG)((L.mg + PAD + L.in + 8) * g_scale)), min((LONG)c.h, (LONG)((L.mg + TOP_Y + (clockOnly ? CLOCK_H : TOP_H)) * g_scale)) };
+    c.g->Flush(FlushIntentionSync); const DWORD bg = BG.GetValue();
+    for (LONG y = r.top; y < r.bottom; y++) { size_t at = ((size_t)y * c.w + r.left) * 4, n = (size_t)(r.right - r.left) * 4; if (full && g_card) memcpy((BYTE *)c.bits + at, (BYTE *)g_card->bits + at, n); else std::fill_n((DWORD *)((BYTE *)c.bits + at), n / 4, bg); }
     GraphicsState gs = c.g->Save(); if (!full) { c.g->ResetTransform(); c.g->SetClip(Rect(r.left, r.top, r.right - r.left, r.bottom - r.top)); c.g->ScaleTransform(g_scale, g_scale); }
-    drawWidget(*c.g, !full); c.g->Restore(gs); c.show(g_wnd, g_pos, 255, full ? 0 : &r); g_scale = keep;
+    drawWidget(*c.g, full ? ALL : clockOnly ? CLOCK_ONLY : TOP_ONLY); c.g->Restore(gs); c.show(g_wnd, g_pos, winAlpha(), full ? 0 : &r); g_scale = keep;
 }
 static RECT workAt(RECT r) { MONITORINFO m; m.cbSize = sizeof m; GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &m); return m.rcWork; }
 static RECT bigRect() { return { g_pos.x, g_pos.y, g_pos.x + g_size.cx, g_pos.y + g_size.cy }; }
@@ -455,10 +489,12 @@ static void clampPos() {
     g_pos.x = max(r.left, min(g_pos.x, r.right - g_size.cx)); g_pos.y = max(r.top, min(g_pos.y, r.bottom - g_size.cy));
 }
 static void defaultPos() { RECT r; SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0); g_max = false; g_size = baseSize(); g_pos = { r.right - g_size.cx, r.top }; clampPos(); }
-static void savePos() { setNum(L"max", g_max); if (g_max) return; setNum(L"x", g_pos.x); setNum(L"y", g_pos.y); setNum(L"w", (DWORD)(g_size.cx / g_scale + .5f)); setNum(L"h", (DWORD)(g_size.cy / g_scale + .5f)); setNum(L"placed", 1); }
+static void savePos() { setNum(L"max", g_max); if (g_max) return; setNum(L"x", g_pos.x); setNum(L"y", g_pos.y); setNum(L"w", (DWORD)(g_size.cx / g_scale + .5f)); setNum(L"h", (DWORD)(g_size.cy / g_scale + .5f)); setNum(L"placed", 1); setNum(L"layout", 2); }
 static void loadPos() {
     if (!getNum(L"placed", 0)) { defaultPos(); return; }
-    g_pos = { (LONG)getNum(L"x", 0), (LONG)getNum(L"y", 0) }; SIZE b = baseSize(); int w = (int)min((DWORD)20000, getNum(L"w", 0)), h = (int)min((DWORD)20000, getNum(L"h", 0)); g_size = w && h ? fitSize((int)(w * g_scale + .5f), (int)(h * g_scale + .5f), false) : b; layout(); clampPos();
+    g_pos = { (LONG)getNum(L"x", 0), (LONG)getNum(L"y", 0) }; SIZE b = baseSize(); int w = (int)min((DWORD)20000, getNum(L"w", 0)), h = (int)min((DWORD)20000, getNum(L"h", 0)); if (w && h && getNum(L"layout", 0) < 2) {      // v17까지는 큰 창이 더 낮았다. 글자 크기가 그대로이도록 높이만 늘린다
+        float a = min(w / 360.f, h / 570.f), b = min(w / 680.f, h / 360.f), z = min(Z_MAX, max(a, b)); h = max(h, (int)(z * ((b > a ? W_H : P_H) + 2 * MG) + .5f)); }
+    g_size = w && h ? fitSize((int)(w * g_scale + .5f), (int)(h * g_scale + .5f), false) : b; layout(); clampPos();
     if (getNum(L"max", 0)) { g_max = true; clampPos(); }
 }
 static void toggleMax() {
@@ -478,11 +514,11 @@ static void drawToast(Graphics &g, float t) {            // t: 지난 시간(ms)
         GraphicsState gs = g.Save(); g.TranslateTransform(px, py); g.RotateTransform(i * 40 + ct * 400 * (i % 2 ? 1 : -1)); SolidBrush b(fade(CONF[i % 5], (2.2f - ct) * 1.2f)); g.FillRectangle(&b, -4.f, -2.5f, 8.f, 5.f); g.Restore(gs);
     }
     for (int i = 8; i > 0; i--) box(g, x - i * 1.5f, y - i * 1.5f + 4, w + i * 3.f, h + i * 3.f, 28 + i * 1.5f, Color(4, 20, 30, 50));
-    box(g, x, y, w, h, 28, Color(255, 255, 255, 255));
-    float k = ease((t - 180) / 380), r = 24 * k, cx = x + 46, cy = y + h / 2; SolidBrush b(BLUE); g.FillEllipse(&b, cx - r, cy - r, 2 * r, 2 * r);
+    box(g, x, y, w, h, 28, BG);
+    float k = ease((t - 180) / 380), r = 24 * k, cx = x + 46, cy = y + h / 2; SolidBrush b(ACC); g.FillEllipse(&b, cx - r, cy - r, 2 * r, 2 * r);
     float c = ease((t - 420) / 380);
     if (c > 0) {
-        Pen p(Color(255, 255, 255, 255), 4); p.SetLineCap(LineCapRound, LineCapRound, DashCapRound); p.SetLineJoin(LineJoinRound);
+        Pen p(ONACC, 4); p.SetLineCap(LineCapRound, LineCapRound, DashCapRound); p.SetLineJoin(LineJoinRound);
         PointF A(cx - 10, cy + 1), B(cx - 3, cy + 8), C(cx + 10, cy - 7); float q = c * 2.6f; PointF P[3] = { A, B, C };
         if (q <= 1) { P[1] = PointF(A.X + (B.X - A.X) * q, A.Y + (B.Y - A.Y) * q); g.DrawLines(&p, P, 2); } else { q = (q - 1) / 1.6f; P[2] = PointF(B.X + (C.X - B.X) * q, B.Y + (C.Y - B.Y) * q); g.DrawLines(&p, P, 3); }
     }
@@ -500,9 +536,8 @@ static void stepToast() {
 }
 
 // ---- 작은 시간: 그림 프로그램이 앞에 있는 동안 항상 맨 위에 뜬다. 펜과 클릭은 그대로 통과하고 X만 눌린다 ----
-static Color RED(255, 208, 24, 24);
 static int g_miniPos;            // 0 위 가운데(기본), 5 표시하지 않음. 1~4는 v13까지 고를 수 있던 위 왼쪽, 위 오른쪽, 아래 왼쪽, 아래 오른쪽이며, 저장해 둔 사용자를 위해 자리만 지킨다
-static bool g_miniOn, g_unlock, g_custom; static int g_btnHot; const float MH = 34, XW = 26, BW = 2 * XW;     // g_unlock: 고정을 풀어 옮길 수 있는 상태, g_custom: 직접 옮긴 위치를 쓰는 중
+static bool g_miniOn, g_unlock, g_custom; static int g_btnHot, g_btnDown; const float MH = 34, XW = 26, BW = 2 * XW;     // g_unlock: 고정을 풀어 옮길 수 있는 상태, g_custom: 직접 옮긴 위치를 쓰는 중
 static POINT g_miniAt;           // 직접 옮긴 위치(화면 좌표)
 static W miniNote() { return g_unlock ? L"옮기는 중" : g_track.counting ? L"작업중..." : noTablet() ? L"태블릿 없음" : L"멈춤"; }
 static float miniW(Graphics &g, i64 v) {               // 문구가 바뀌어도 폭은 그대로 둔다
@@ -510,19 +545,19 @@ static float miniW(Graphics &g, i64 v) {               // 문구가 바뀌어도
     return 12 + (v >= 100 * 3600000LL ? 7 : 6) * textW(g, L"0", g_bold, 17) + 2 * 6 + 8 + n + 4 + BW;
 }
 static void drawMini(Graphics &g, i64 v, float w) {
-    bool on = g_track.counting; box(g, 2, 2, w, MH - 6, 14, Color(28, 0, 0, 0)); if (g_unlock) box(g, 1, 1, w, MH - 6, 14, BLUE); float e = g_unlock ? 2 : 0; box(g, 1 + e, 1 + e, w - 2 * e, MH - 6 - 2 * e, 14 - e, g_unlock ? Color(255, 255, 255, 255) : Color(on ? 240 : 215, 255, 255, 255));
+    bool on = g_track.counting; box(g, 2, 2, w, MH - 6, 14, Color(28, 0, 0, 0)); if (g_unlock) box(g, 1, 1, w, MH - 6, 14, ACC); float e = g_unlock ? 2 : 0; box(g, 1 + e, 1 + e, w - 2 * e, MH - 6 - 2 * e, 14 - e, fade(BG, g_unlock ? 1 : on ? .94f : .85f));
     wchar_t s[24]; i64 t = v / 1000; swprintf(s, 24, L"%02d:%02d:%02d", (int)(t / 3600), (int)(t / 60 % 60), (int)(t % 60)); float x = 13, cw = textW(g, L"0", g_bold, 17);
     for (wchar_t *p = s; *p; p++) { float c = *p == L':' ? 6 : cw; text(g, W(1, *p), g_bold, 17, x + c / 2, *p == L':' ? 3.f : 4.f, RED, 1); x += c; }
-    text(g, miniNote(), g_med, 11, x + 8, 8, g_unlock ? BLUE : on ? RED : Color(255, 78, 89, 104));
+    text(g, miniNote(), g_med, 11, x + 8, 8, g_unlock ? ACCTX : on ? RED : TX);
 }
 static void drawButtons(Graphics &g) {                 // 자물쇠와 X. 알파가 0인 곳은 클릭이 통과하므로 칸 전체를 아주 옅게 칠한다
-    box(g, 0, 0, BW, MH - 6, 0, Color(1, 255, 255, 255)); if (g_btnHot) box(g, g_btnHot == 2 ? XW + 3 : 3, 4, 20, 20, 10, Color(255, 229, 232, 235));
-    Color k = g_unlock ? BLUE : g_btnHot == 1 ? INK : SUB; Pen a(k, 1.6f); float s = g_unlock ? 4.f : 0;       // 풀리면 고리가 옆으로 열린다
+    box(g, 0, 0, BW, MH - 6, 0, Color((BYTE)(1 + 255 / winAlpha()), 255, 255, 255)); if (g_btnHot) box(g, g_btnHot == 2 ? XW + 3 : 3, 4, 20, 20, 10, g_btnDown == g_btnHot ? ACC : HOV);      // 창을 투명하게 해도 0이 되지 않게 한다
+    Color k = g_btnDown == 1 ? ONACC : g_unlock ? ACCTX : g_btnHot == 1 ? INK : SUB; Pen a(k, 1.6f); float s = g_unlock ? 4.f : 0;       // 풀리면 고리가 옆으로 열린다
     box(g, 8, 13, 10, 8, 2, k); g.DrawArc(&a, 10 + s, 7.f, 6.f, 7.f, 180.f, 180.f); g.DrawLine(&a, 10 + s, 10.f, 10 + s, 13.f); if (!g_unlock) g.DrawLine(&a, 16.f, 10.f, 16.f, 13.f);
-    g.TranslateTransform(XW, 0); Pen p(g_btnHot == 2 ? INK : SUB, 1.6f); g.DrawLine(&p, 9.5f, 10.5f, 16.5f, 17.5f); g.DrawLine(&p, 16.5f, 10.5f, 9.5f, 17.5f);
+    g.TranslateTransform(XW, 0); Pen p(g_btnDown == 2 ? ONACC : g_btnHot == 2 ? INK : SUB, 1.6f); g.DrawLine(&p, 9.5f, 10.5f, 16.5f, 17.5f); g.DrawLine(&p, 16.5f, 10.5f, 9.5f, 17.5f);
 }
 static POINT g_xPos;
-static void paintX() { Canvas c(BW, MH - 6); drawButtons(*c.g); c.show(g_miniX, g_xPos); }
+static void paintX() { Canvas c(BW, MH - 6); drawButtons(*c.g); c.show(g_miniX, g_xPos, winAlpha()); }
 static void clampMini(POINT &p, int w, int h) {        // 모니터를 빼거나 해상도를 바꿔도 화면 밖에 남지 않게 한다
     RECT r = { p.x, p.y, p.x + w, p.y + h }; MONITORINFO m; m.cbSize = sizeof m; GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &m);
     p.x = max(m.rcWork.left, min(p.x, m.rcWork.right - w)); p.y = max(m.rcWork.top, min(p.y, m.rcWork.bottom - h));
@@ -555,14 +590,15 @@ static void toggleUnlock() {                           // 풀 때는 지금 보�
     setUnlock(!g_unlock);
 }
 static void pressButton(int x) {
-    g_btnHot = 0; if (x < XW * g_scale) toggleUnlock(); else setMini(5);
+    g_btnHot = g_btnDown = 0; if (x < XW * g_scale) toggleUnlock(); else setMini(5);
     tick(); if (g_set) InvalidateRect(g_set, 0, FALSE);
 }
 static LRESULT CALLBACK xProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_MOUSEMOVE: { int k = GET_X_LPARAM(l) < XW * g_scale ? 1 : 2; SetCursor(LoadCursor(0, IDC_HAND)); if (k != g_btnHot) { g_btnHot = k; paintX(); TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); } return 0; }
-    case WM_MOUSELEAVE: g_btnHot = 0; paintX(); return 0;
+    case WM_MOUSELEAVE: g_btnHot = g_btnDown = 0; paintX(); return 0;
+    case WM_LBUTTONDOWN: g_btnHot = g_btnDown = GET_X_LPARAM(l) < XW * g_scale ? 1 : 2; paintX(); return 0;
     case WM_LBUTTONUP: pressButton(GET_X_LPARAM(l)); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -572,37 +608,50 @@ static void stepMini() {
     if (!want) { if (g_miniOn) { ShowWindow(g_mini, SW_HIDE); ShowWindow(g_miniX, SW_HIDE); } g_miniOn = false; sig.clear(); return; }
     HWND f = GetForegroundWindow(); if (f != lastF || t - top > 500) { if (f != lastF) fresh = t; lastF = f; MONITORINFO m; m.cbSize = sizeof m; if (GetMonitorInfoW(MonitorFromWindow(f ? f : g_wnd, MONITOR_DEFAULTTOPRIMARY), &m)) wa = m.rcWork; }
     if (g_miniDrag) return;                  // 끄는 동안에는 miniProc이 창을 옮긴다
-    W s = std::to_wstring(v / 1000) + miniNote() + (g_custom ? L"c" + std::to_wstring(g_miniAt.x) + L"," + std::to_wstring(g_miniAt.y) : L"p") + std::to_wstring(g_miniPos) + L"," + std::to_wstring(wa.left) + L"," + std::to_wstring(wa.top) + L"," + std::to_wstring(wa.right) + L"," + std::to_wstring(wa.bottom);
+    W s = std::to_wstring(v / 1000) + miniNote() + L"," + std::to_wstring(g_look) + L"," + (g_custom ? L"c" + std::to_wstring(g_miniAt.x) + L"," + std::to_wstring(g_miniAt.y) : L"p") + std::to_wstring(g_miniPos) + L"," + std::to_wstring(wa.left) + L"," + std::to_wstring(wa.top) + L"," + std::to_wstring(wa.right) + L"," + std::to_wstring(wa.bottom);
     if (s != sig) {
         static Bitmap tiny(1, 1, PixelFormat32bppPARGB); static Graphics mg(&tiny); sig = s; float w = miniW(mg, v); Canvas c(w + 4, MH); drawMini(*c.g, v, w);
-        POINT p = { g_miniPos == 0 ? (wa.left + wa.right - c.w) / 2 : g_miniPos % 2 ? wa.left + 8 : wa.right - c.w - 8, g_miniPos < 3 ? wa.top + 4 : wa.bottom - c.h - 8 }; if (g_custom) { p = g_miniAt; clampMini(p, c.w, c.h); } c.show(g_mini, p);
-        static int xs = -1; POINT x = { p.x + (LONG)((w + 1 - BW - 2) * g_scale), p.y + (LONG)g_scale }; int st = g_unlock * 4 + g_btnHot; if (st != xs || x.x != g_xPos.x || x.y != g_xPos.y) { xs = st; g_xPos = x; paintX(); }      // 버튼은 바뀔 때만
+        POINT p = { g_miniPos == 0 ? (wa.left + wa.right - c.w) / 2 : g_miniPos % 2 ? wa.left + 8 : wa.right - c.w - 8, g_miniPos < 3 ? wa.top + 4 : wa.bottom - c.h - 8 }; if (g_custom) { p = g_miniAt; clampMini(p, c.w, c.h); } c.show(g_mini, p, winAlpha());
+        static int xs = -1; POINT x = { p.x + (LONG)((w + 1 - BW - 2) * g_scale), p.y + (LONG)g_scale }; int st = g_look * 8 + g_unlock * 4 + g_btnHot; if (st != xs || x.x != g_xPos.x || x.y != g_xPos.y) { xs = st; g_xPos = x; paintX(); }      // 버튼은 바뀔 때만
     }
     // 맨 위로 다시 올린다. 앞 프로그램이 바뀐 뒤 3초 동안은 0.5초, 그 뒤에는 1초마다. 창 순서를 물어 가려졌을 때만 올리면 실제 화면과 어긋나 계속 가려질 수 있다(v11의 버그)
     if (!g_miniOn || t - top > (t - fresh < 3000 ? 450 : 950)) { top = t; g_miniOn = true; const UINT fl = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
         SetWindowPos(g_mini, HWND_TOPMOST, 0, 0, 0, 0, fl); SetWindowPos(g_miniX, HWND_TOPMOST, 0, 0, 0, 0, fl); }
 }
 
-// ---- 창 순서: 평소에는 맨 뒤, 바탕화면을 보거나 트레이에서 부르면 앞 ----
-static i64 g_raiseUntil; static bool g_raised;
-static void order(bool force = false) {
-    if (g_hover) { POINT p; GetCursorPos(&p); if (WindowFromPoint(p) != g_wnd) { g_hover = false; g_hot = H_NONE; g_hotBar = -1; } }     // 벗어남 알림을 놓쳐도 앞에 남지 않게
-    bool want = g_desktop || now() < g_raiseUntil || (g_raised && g_hover && g_raiseUntil); if (want == g_raised && !force) return;
-    g_raised = want; const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-    if (want) SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, f); else { g_raiseUntil = 0; SetWindowPos(g_wnd, HWND_NOTOPMOST, 0, 0, 0, 0, f); SetWindowPos(g_wnd, HWND_BOTTOM, 0, 0, 0, 0, f); }
+// ---- 창 순서: 큰 창은 보통 창처럼 누르거나 부를 때만 앞으로 오고, 다른 창을 누르면 그 뒤로 간다. 시간이 지났다고 앱이 순서를 바꾸지 않는다 ----
+// 예외는 하나. [바탕화면 보기](Win+D)를 하면 바탕화면이 모든 창을 덮으므로 그동안만 위에 두고, 끝나면 원래 있던 자리로 되돌린다
+static bool g_raised; static std::vector<HWND> g_above;      // g_above: 바탕화면이 덮기 전에 큰 창보다 앞에 있던 창들. 가까운 것부터
+const UINT ZF = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+static bool deskCovers() {               // 바탕화면 창이 큰 창보다 앞에 있는지
+    RECT a, b, c; GetWindowRect(g_wnd, &a); int k = 0; for (HWND h = GetWindow(g_wnd, GW_HWNDPREV); h && k < 4000; h = GetWindow(h, GW_HWNDPREV), k++) { wchar_t n[16] = L""; GetClassNameW(h, n, 16); if (isDesk(n) && IsWindowVisible(h) && GetWindowRect(h, &b) && IntersectRect(&c, &a, &b)) return true; }
+    return false;
+}
+static void toTop() { SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, ZF); SetWindowPos(g_wnd, HWND_NOTOPMOST, 0, 0, 0, 0, ZF); g_raised = false; }      // 보통 창들 가운데 맨 앞
+static void order() {
+    if (g_hover) { POINT p; GetCursorPos(&p); if (WindowFromPoint(p) != g_wnd) { g_hover = false; g_hot = H_NONE; g_hotBar = -1; } }     // 벗어남 알림을 놓쳐도 가리킨 표시가 남지 않게
+    if (!g_raised) {
+        if (!g_desktop || g_hidden || !deskCovers()) return;
+        g_above.clear(); int k = 0; for (HWND h = GetWindow(g_wnd, GW_HWNDPREV); h && k < 4000; h = GetWindow(h, GW_HWNDPREV), k++) { wchar_t n[16] = L""; GetClassNameW(h, n, 16); if (!isDesk(n) && IsWindowVisible(h) && !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST)) g_above.push_back(h); }
+        g_raised = true; SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, ZF); return;
+    }
+    HWND f = GetForegroundWindow(); DWORD pid = 0; wchar_t c[32] = L""; if (!f) return; GetWindowThreadProcessId(f, &pid); GetClassNameW(f, c, 32);
+    if (pid == GetCurrentProcessId() || isDesk(c) || !wcscmp(c, L"Shell_TrayWnd")) return;      // 아직 바탕화면을 보는 중
+    toTop(); HWND at = f; for (HWND h : g_above) if (IsWindowVisible(h) && !IsIconic(h)) { at = h; break; }
+    if (!(GetWindowLongW(at, GWL_EXSTYLE) & WS_EX_TOPMOST)) SetWindowPos(g_wnd, at, 0, 0, 0, 0, ZF);
 }
 
 static void taskButton(bool on);
 static void hideBig(bool toTray) {       // 최소화하면 작업 표시줄에, 닫으면 알림 영역에만 남는다. 둘 다 측정은 이어진다
-    g_hidden = true; g_hover = false; g_hot = H_NONE; g_raiseUntil = 0; ShowWindow(g_wnd, SW_HIDE); if (toTray) taskButton(false);
+    g_hidden = true; g_hover = false; g_hot = H_NONE; ShowWindow(g_wnd, SW_HIDE); if (toTray) taskButton(false);
 }
 static void closeBig() {
-    if (!getNum(L"closeTold", 0)) { setNum(L"closeTold", 1); g_raiseUntil = 0; MessageBoxW(g_wnd, L"창만 닫히고 시간은 계속 잽니다.\n\n다시 열기: 화면 오른쪽 아래 알림 영역에서 빨간 스톱워치 아이콘을 누르세요.\n완전히 끝내기: 그 아이콘을 오른쪽 클릭하고 [종료]를 누르세요.", L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST); }
+    if (!getNum(L"closeTold", 0)) { setNum(L"closeTold", 1); MessageBoxW(g_wnd, L"창만 닫히고 시간은 계속 잽니다.\n\n다시 열기: 화면 오른쪽 아래 알림 영역에서 빨간 스톱워치 아이콘을 누르세요.\n완전히 끝내기: 그 아이콘을 오른쪽 클릭하고 [종료]를 누르세요.", L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST); }
     hideBig(true);
 }
 static void raise() {
-    if (g_hidden) { g_hidden = false; clampPos(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); taskButton(getNum(L"taskbar", 1)); order(true); }
-    g_raiseUntil = now() + 8000; order();
+    if (g_hidden) { g_hidden = false; clampPos(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); taskButton(getNum(L"taskbar", 1)); }
+    toTop(); SetForegroundWindow(g_wnd);
 }
 
 // ---- 작업 표시줄 버튼: 늘 최소화된 빈 창이 버튼만 맡는다. 큰 창은 바탕화면 위젯으로 남는다 ----
@@ -624,10 +673,17 @@ static void taskButton(bool on) {
 static bool openQuiet(const W &what) {
     SHELLEXECUTEINFOW e{}; e.cbSize = sizeof e; e.fMask = SEE_MASK_FLAG_NO_UI; e.lpVerb = L"open"; e.lpFile = what.c_str(); e.nShow = SW_SHOWNORMAL; return ShellExecuteExW(&e);
 }
+static void darkTitle(HWND h) {          // 제목 표시줄도 어둡게. 지원하지 않는 Windows에서는 아무 일도 없다
+    static HMODULE m = LoadLibraryExW(L"dwmapi.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32); typedef HRESULT(WINAPI * F)(HWND, DWORD, LPCVOID, DWORD); static F f = m ? (F)(void *)GetProcAddress(m, "DwmSetWindowAttribute") : 0; BOOL on = g_dark; if (f) f(h, 20, &on, sizeof on);      // 20 DWMWA_USE_IMMERSIVE_DARK_MODE
+}
+static void applyLook();
 #include "settings.h"
 #include "guide.h"
 #include "update.h"
 
+static void applyLook() {                // 테마나 투명도, Windows의 밝은 모드와 어두운 모드가 바뀌면 모든 창에 바로 입힌다
+    g_dark = systemDark(); setColors(); paint(); paintX(); stepMini(); for (HWND h : { g_set, g_guide }) if (h) { darkTitle(h); InvalidateRect(h, 0, FALSE); }
+}
 // ---- 트레이와 메뉴 ----
 static void tray(DWORD msg) {
     static W last; W tip = (g_demo ? L"Drawing_Time_Demo, 오늘 " : L"Drawing_Time, 오늘 ") + hm(g_log.day(g_day)); if (msg == NIM_MODIFY && tip == last) return; last = tip;
@@ -648,7 +704,7 @@ static void updateQuote() {               // 체험 모드는 10초를 10분으�
 static void resetPos() {                 // 큰 창은 처음 자리로, 작은 시간은 위 가운데로. 작은 시간을 꺼 두었으면 끈 채로 둔다
     defaultPos(); savePos(); paint(); g_custom = false; setNum(L"miniCustom", 0); if (g_miniPos < 5) setMini(0); setNum(L"miniLast", 0);
 }
-static void menu() {
+static void menu(HWND owner) {        // 알림 영역에서 열 때는 큰 창이 앞으로 나오지 않게 숨은 창이 주인이 된다
     POINT p; GetCursorPos(&p); HMENU m = CreatePopupMenu(); W other = g_other;
     if (g_update) { AppendMenuW(m, 0, M_UPDATE, (L"새 버전 " + updateName() + L" 받기").c_str()); AppendMenuW(m, MF_SEPARATOR, 0, 0); }
     AppendMenuW(m, 0, M_NEXT, L"다음 명언");
@@ -657,7 +713,7 @@ static void menu() {
     AppendMenuW(m, 0, M_RESETPOS, L"위치 처음으로");
     AppendMenuW(m, 0, M_SETTINGS, L"설정");
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, M_QUIT, L"종료");
-    SetForegroundWindow(g_wnd); int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, g_wnd, 0); DestroyMenu(m); g_hover = false; g_hot = H_NONE; g_hotBar = -1;    // 메뉴가 떠 있는 동안에는 벗어남 알림이 오지 않는다
+    SetForegroundWindow(owner); int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, owner, 0); DestroyMenu(m); g_hover = false; g_hot = H_NONE; g_hotBar = -1;    // 메뉴가 떠 있는 동안에는 벗어남 알림이 오지 않는다
     switch (c) {
     case M_NEXT: nextQuote(); break;
     case M_UPDATE: openUpdate(); break;
@@ -680,13 +736,14 @@ static void tick() {
     if (t - g_lastSave > 10000) save();
     if (t - lastTray > 30000) { lastTray = t; tray(NIM_MODIFY); }
     W h = hero(v); if (h != g_heroCur) { g_heroPrev = g_heroCur; g_heroCur = h; g_roll = t; }
-    updateQuote();
-    bool whole = t - g_intro < 950 || t - g_chart < 1000 || t - g_quoteT < 550, anim = whole || t - g_roll < 350;
+    updateQuote(); static W clock; i64 rest = updateClock(); const bool sec = clock != g_clock; clock = g_clock;
+    bool whole = t - g_intro < 950 || t - g_pressT < FLASH_MS + 40 || t - g_chart < 1000 || t - g_quoteT < 550, anim = whole || t - g_roll < 350;
     W s = std::to_wstring(v / 1000) + (g_track.counting ? L"a" : L"b") + (noTablet() ? L"n" : L"t") + (t - g_penSeen < 2000 && !g_front ? L"o" : L"i") + (saveBad() ? L"x" : L"") + std::to_wstring(g_hot) + L"," + std::to_wstring(g_hotBar) + (g_hover ? L"h" : L"");
-    guideTick(); stepMini(); static i64 painted; if (g_resizing) { static SIZE ls; static POINT lp; if (ls.cx != g_size.cx || ls.cy != g_size.cy || lp.x != g_pos.x || lp.y != g_pos.y) { ls = g_size; lp = g_pos; paint(); } } else if (anim || (s != sig && (!g_track.counting || t - painted >= 100))) { sig = s; painted = t; paint(whole); }
-    if (!whole && !g_hover && !g_resizing && g_card) dropCard();       // 부분만 고칠 때는 흰 바탕이면 되므로 메모리를 돌려준다
+    guideTick(); stepMini(); static i64 painted; if (g_resizing) { static SIZE ls; static POINT lp; if (ls.cx != g_size.cx || ls.cy != g_size.cy || lp.x != g_pos.x || lp.y != g_pos.y) { ls = g_size; lp = g_pos; paint(); } } else if (anim || (s != sig && (!g_track.counting || t - painted >= 100))) { sig = s; painted = t; paint(whole); } else if (sec) paint(false, true);      // 쉬는 동안에는 현재 시각 한 줄만 고친다
+    if (!whole && !g_hover && !g_resizing && g_card) dropCard();       // 부분만 고칠 때는 바탕색이면 되므로 메모리를 돌려준다
     stepToast();
-    UINT want = anim || g_resizing || g_toastT >= 0 ? 15 : (g_demo && g_track.counting) || (g_guide && !g_prac.down.empty()) ? 40 : g_track.counting || g_hover || g_guide || g_unlock ? 100 : 200; if (want != rate) { rate = want; SetTimer(g_wnd, 1, want, 0); }
+    UINT want = anim || g_resizing || g_toastT >= 0 ? 15 : (g_demo && g_track.counting) || (g_guide && !g_prac.down.empty()) ? 40 : g_track.counting || g_hover || g_guide || g_unlock ? 100 : 200; if (want == 200 && !g_hidden && rest < 200) want = (UINT)rest + 2;      // 초가 바뀌는 때에 맞춰 깨어난다
+    if (want != rate) { rate = want; SetTimer(g_wnd, 1, want, 0); }
 }
 static void hoverAt(int x, int y) {
     g_hot = hitTest(x / g_scale / L.z, y / g_scale / L.z, g_hotBar);
@@ -708,9 +765,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_INPUT: onInput((HRAWINPUT)l); break;
     case WM_INPUT_DEVICE_CHANGE: g_devs.erase(std::remove_if(g_devs.begin(), g_devs.end(), [&](Dev &d) { return d.h == (HANDLE)l; }), g_devs.end()); scanDevices(); return 0;
     case WM_TIMER: tick(); return 0;
-    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-    case WM_WINDOWPOSCHANGING: if (!g_raised) { WINDOWPOS *p = (WINDOWPOS *)l; if (!(p->flags & SWP_NOZORDER) && p->hwndInsertAfter != HWND_NOTOPMOST) p->hwndInsertAfter = HWND_BOTTOM; } return 0;
-    case WM_LBUTTONDOWN: press = true; drag = false; GetCursorPos(&down); from = g_pos; was = bigRect(); edge = edgeAt(GET_X_LPARAM(l), GET_Y_LPARAM(l)); SetCapture(h); return 0;
+    case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_CLOSE) { closeBig(); return 0; } break;      // Alt+F4도 X 단추와 같다
+    case WM_LBUTTONDOWN: press = true; drag = false; GetCursorPos(&down); from = g_pos; was = bigRect(); edge = edgeAt(GET_X_LPARAM(l), GET_Y_LPARAM(l)); SetCapture(h); hoverAt(GET_X_LPARAM(l), GET_Y_LPARAM(l)); if (!edge && g_hot != H_BAR && g_hot != H_NONE) { g_press = g_hot; g_pressT = now(); tick(); } return 0;
     case WM_MOUSEMOVE: {
         if (press && !(w & MK_LBUTTON)) ReleaseCapture();       // 떼는 알림을 놓친 경우
         if (press) {
@@ -734,12 +790,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (g_hot == H_CLOSE) closeBig();
         else if (g_hot == H_UPDATE) openUpdate();
         return 0; }
-    case WM_RBUTTONUP: menu(); return 0;
+    case WM_RBUTTONUP: menu(h); return 0;
     case WM_BIGCLOSE: closeBig(); return 0;
-    case WM_TRAY: if (l == WM_LBUTTONUP) raise(); else if (l == WM_RBUTTONUP) menu(); else if (l == NIN_BALLOONUSERCLICK) openUpdate(); return 0;
+    case WM_TRAY: if (l == WM_LBUTTONUP) raise(); else if (l == WM_RBUTTONUP) menu(g_toast); else if (l == NIN_BALLOONUSERCLICK) openUpdate(); return 0;
     case WM_UPDATE: onUpdate((int)w); return 0;
     case WM_DISPLAYCHANGE: relayout(); return 0;
-    case WM_SETTINGCHANGE: if (w == SPI_SETWORKAREA && !press) relayout(); return 0;      // 작업 표시줄을 옮기거나 키운 경우
+    case WM_SETTINGCHANGE: if (w == SPI_SETWORKAREA && !press) relayout(); else if (systemDark() != g_dark) applyLook(); return 0;      // 작업 표시줄을 옮기거나 키운 경우, 밝은 모드와 어두운 모드를 바꾼 경우
     case WM_QUERYENDSESSION: save(); return TRUE;
     case WM_ENDSESSION: if (w) save(); return 0;
     case WM_DESTROY: save(); taskButton(false); tray(NIM_DELETE); PostQuitMessage(0); return 0;
@@ -776,6 +832,9 @@ static void shots() {
         g_pracMs = v == 5 ? 3400 : 0; g_liftOk = v == 5; g_inkMs = v == 4 ? 3000 : 0; g_ink.clear(); if (v == 5) { g_ink.push_back({}); for (int i = 0; i < 90; i++) g_ink[0].push_back(PointF(90 + i * 3.3f, 320 + 45 * sinf(i * .25f))); }
         wchar_t n[16]; swprintf(n, 16, L"g%02d.png", v); shot(n, GW, GH, drawGuide); } g_input = IN_PEN; g_demo = g_tablet = true; g_front = false; g_other = L"";
     for (int v = 0; v < 3; v++) { SIZE z[] = { { 760, 420 }, { 1600, 860 }, { 560, 700 } }; g_max = v == 1; g_size = z[v]; layout(); g_scale = L.z; g_log.ms[g_day] = 134 * 60000 + 27000; wchar_t n[16]; swprintf(n, 16, L"w%d.png", v); shot(n, winW(), winH(), drawAll); g_scale = 1; } g_max = false; g_size = baseSize(); layout();
+    g_demo = false; g_scale = 2; for (int v = 0; v < THEME_N * 2; v++) {      // 테마 전부. a는 한 주, b는 한 달, c는 설정
+        g_theme = v / 2; g_dark = v % 2; setColors(); g_track.counting = true; g_log.ms[g_day] = 134 * 60000 + 27000; wchar_t n[24]; for (int w = 0; w < 2; w++) { g_month = w; swprintf(n, 24, L"theme%d%lc%lc.png", g_theme, g_dark ? L'd' : L'l', L"ab"[w]); shot(n, winW(), winH(), drawAll); } g_month = false;
+        g_setTab = 0; g_setY = 0; g_clear = 20; swprintf(n, 24, L"theme%d%lcc.png", g_theme, g_dark ? L'd' : L'l'); shot(n, SW, 1420, [](Graphics &g) { drawSettings(g, 1420); }); g_clear = 0; } g_theme = 0; g_dark = false; setColors(); g_track.counting = false; g_demo = true; g_scale = 1;
     int k = 0; for (int i : { 0, 14, 34, 74, 90, (int)ARRAYSIZE(QUOTES) - 2 }) { g_quote = i; wchar_t n[16]; swprintf(n, 16, L"q%d.png", k++); g_log.ms[g_day] = 134 * 60000 + 27000; shot(n, winW(), winH(), drawAll); }
 }
 #endif
@@ -789,7 +848,7 @@ static bool single() {
         if (o && GetWindowThreadProcessId(o, &pid)) {
             wchar_t p[MAX_PATH] = L""; DWORD n = MAX_PATH; HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             bool same = !h || !QueryFullProcessImageNameW(h, 0, p, &n) || !_wcsicmp(p, exePath().c_str()); if (h) CloseHandle(h);
-            if (same) { PostMessageW(o, WM_TRAY, 0, WM_LBUTTONUP); return false; }
+            if (same) { AllowSetForegroundWindow(pid); PostMessageW(o, WM_TRAY, 0, WM_LBUTTONUP); return false; }
             PostMessageW(o, WM_CLOSE, 0, 0);
         }
         Sleep(100);
@@ -807,11 +866,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     g_day = today(); if (g_demo) demoData(); else load();
     if (g_loadFailed) MessageBoxW(0, L"저장된 작업 시간을 읽지 못했습니다. 기록을 지키기 위해 이번에는 저장하지 않습니다. PC를 다시 켠 뒤 열어 주세요.", L"Drawing_Time", MB_ICONWARNING);
 #ifdef SHOT
-    if (wcsstr(cmd, L"--shot")) { shots(); return 0; }
+    setColors(); updateClock(); if (wcsstr(cmd, L"--shot")) { shots(); return 0; }
 #endif
     g_goal = g_log.day(g_day) / GOAL_MS; g_heroCur = g_heroPrev = hero(g_log.day(g_day)); g_month = getNum(L"month", 0); g_input = min((int)IN_BOTH, max(0, (int)getNum(L"input", IN_PEN)));
     g_track.idle = idleSec(getNum(L"idle", IDLE_DEF)) * 1000LL;
     g_quoteMin = quoteMin(getNum(L"quoteMin", QUOTE_DEF)); g_custom = getNum(L"miniCustom", 0); g_miniAt = { (LONG)getNum(L"miniX", 0), (LONG)getNum(L"miniY", 0) };
+    g_theme = pickTheme(getNum(L"theme", THEME_SYSTEM)); g_clear = (int)min((DWORD)CLEAR_MAX, getNum(L"clear", 0)); g_dark = systemDark(); setColors();
     g_icon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = hi; c.hIcon = g_icon; c.lpszClassName = g_demo ? L"DrawTimeDemo" : L"DrawTime"; RegisterClassW(&c);
     WNDCLASSW tc{}; tc.lpfnWndProc = DefWindowProcW; tc.hInstance = hi; tc.lpszClassName = L"DrawTimeToast"; RegisterClassW(&tc);
@@ -821,17 +881,17 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     g_taskbarMsg = RegisterWindowMessageW(L"TaskbarCreated");
     loadPos();
     const DWORD ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    g_wnd = CreateWindowExW(ex, c.lpszClassName, g_demo ? L"Drawing_Time_Demo" : L"Drawing_Time", WS_POPUP, g_pos.x, g_pos.y, 10, 10, 0, 0, hi, 0);
+    g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, c.lpszClassName, g_demo ? L"Drawing_Time_Demo" : L"Drawing_Time", WS_POPUP, g_pos.x, g_pos.y, 10, 10, 0, 0, hi, 0);
     g_toast = CreateWindowExW(ex | WS_EX_TRANSPARENT | WS_EX_TOPMOST, L"DrawTimeToast", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0);
     g_mini = CreateWindowExW(ex | WS_EX_TRANSPARENT | WS_EX_TOPMOST, L"DrawTimeMini", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0); g_miniPos = min(5, (int)getNum(L"mini", 0));
     g_miniX = CreateWindowExW(ex | WS_EX_TOPMOST, L"DrawTimeX", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0);
     tc.lpfnWndProc = setProc; tc.lpszClassName = L"DrawTimeSettings"; tc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1)); RegisterClassW(&tc);
     tc.lpfnWndProc = guideProc; tc.lpszClassName = L"DrawTimeGuide"; RegisterClassW(&tc);
     if (!g_wnd || !g_toast || !g_mini || !g_miniX) return 1;
-    loadHid(); scanDevices(); g_lastSave = g_intro = g_chart = now(); g_raiseUntil = now() + 8000;      // 켠 직후 잠깐 앞에 보인다
+    loadHid(); scanDevices(); g_lastSave = g_intro = g_chart = now();
     const bool guide = !getNum(L"guideDone", 0); if (!g_demo) fixAutorun(); else if (!guide) openPaint();      // 안내가 있으면 그림판은 그 단계에서 연다
     const bool shown = !applyCapture(); if (shown) setNum(L"hideCapture", 0);      // 숨기지 못했는데 켜진 것으로 보이면 안 된다
-    updateQuote(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); order(true); tray(NIM_ADD); taskButton(getNum(L"taskbar", 1)); SetTimer(g_wnd, 1, 15, 0);
+    updateQuote(); updateClock(); paint(); ShowWindow(g_wnd, SW_SHOW); SetForegroundWindow(g_wnd); tray(NIM_ADD); taskButton(getNum(L"taskbar", 1)); SetTimer(g_wnd, 1, 15, 0);
     if (!g_demo) checkUpdate();
     if (shown) MessageBoxW(g_wnd, NO_HIDE, L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST);
     if (guide) openGuide(fromZip() ? ST_UNZIP : ST_HELLO);

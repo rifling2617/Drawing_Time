@@ -1,6 +1,6 @@
-# 실제 Windows에서 하는 시험. 사용: windows_e2e.ps1 -Out [빌드 폴더] -Part [app|data|security]
-# 새로 빌드한 앱(out/new)과 공개된 v15, v16을 쓴다. 기록과 설정을 지우고 시작하므로 쓰던 PC가 아니라 시험용 Windows에서만 돌릴 것
-param([string]$Out, [ValidateSet('app', 'data', 'security')][string]$Part)
+# 실제 Windows에서 하는 시험. 사용: windows_e2e.ps1 -Out [빌드 폴더] -Part [app|order|data|security]
+# 새로 빌드한 앱(out/new)과 공개된 v15, v17을 쓴다. 기록과 설정을 지우고 시작하므로 쓰던 PC가 아니라 시험용 Windows에서만 돌릴 것
+param([string]$Out, [ValidateSet('app', 'order', 'data', 'security')][string]$Part)
 if (-not $env:GITHUB_ACTIONS) { throw '시험용 Windows에서만 실행하세요. 이 시험은 앱의 기록과 설정을 지웁니다.' }
 $ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $script:Fails = 0
 function ok($t, $v) { if ($v) { "PASS $t" } else { "FAIL $t"; $script:Fails++ } }
@@ -19,6 +19,9 @@ public static class U {
   public static string Cls(IntPtr h) { var s = new StringBuilder(99); GetClassName(h, s, 99); return s.ToString(); }
   public static string Text(IntPtr h) { var s = new StringBuilder(999); GetWindowText(h, s, 999); return s.ToString(); }
   public static IntPtr Find(string c, uint pid = 0) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Cls(h) == c && (pid == 0 || p == pid)) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+  [DllImport("user32")] static extern IntPtr GetTopWindow(IntPtr h); [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, uint k); [DllImport("user32")] static extern IntPtr WindowFromPoint(Pt p); struct Pt { public int X, Y; } [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
+  public static int Rank(IntPtr w) { int n = 0; for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && h != w; h = GetWindow(h, 2)) n++; return n; }      // 앞에서부터 몇 번째 창인지
+  public static IntPtr At(int x, int y) { Pt p; p.X = x; p.Y = y; return WindowFromPoint(p); } public static bool Top(IntPtr h) { return (GetWindowLong(h, -20) & 8) != 0; }
   public static List<string> All(uint pid) { var a = new List<string>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) { a.Add(Cls(h) + (IsWindowVisible(h) ? " 보임 " : " 숨김 ") + Text(h)); } return true; }, IntPtr.Zero); return a; }
   public static List<IntPtr> Wnds(uint pid) { var a = new List<IntPtr>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && Cls(h).StartsWith("DrawTime")) a.Add(h); return true; }, IntPtr.Zero); return a; }
   public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Ri, r.B }; }
@@ -39,7 +42,7 @@ function fresh { stopAll; Remove-Item -Recurse -Force $D, $K -ErrorAction Ignore
 function reg_($n, $v) { Set-ItemProperty $K $n $v -Type DWord }
 function app($dir, $wait = 2500) { $p = Start-Process "$dir\Drawing_Time.exe" -PassThru; Start-Sleep -Milliseconds $wait; $p }
 function sec { $d = (Get-Date).ToString('yyyy-MM-dd'); $l = Get-Content $R -ErrorAction Ignore | Where-Object { $_ -like "$d *" }; if ($l) { [int]($l -split ' ')[1] } else { 0 } }
-$N = "$Out\new"; foreach ($v in 15, 16) { Expand-Archive "$Out\v$v.zip" "$T\v$v" -Force }
+$N = "$Out\new"; foreach ($v in 15, 17) { Expand-Archive "$Out\v$v.zip" "$T\v$v" -Force }
 "INFO $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
 
 if ($Part -eq 'app') {
@@ -55,6 +58,25 @@ ok 'exe 속성의 버전이 앱 버전과 같음' ((Select-String -Path "$PSScri
 stopAll; [void][U]::SetCursorPos(5, 400); function snap($q) { $b = [Drawing.Bitmap]::new($q[2] - $q[0], $q[3] - $q[1]); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($q[0], $q[1], 0, 0, $b.Size); $a = [int[]]::new(600); foreach ($i in 0..599) { $a[$i] = $b.GetPixel([int](($i % 20 + .5) * $b.Width / 20), [int](([Math]::Floor($i / 20) + .5) * $b.Height / 30)).ToArgb() }; , $a }; function unlike($a, $b) { @(0..599 | Where-Object { $a[$_] -ne $b[$_] }).Count }; Add-Type -AssemblyName System.Drawing      # 600곳의 색을 비교한다
 $p = app $N 2500; $q = [U]::Rect([U]::Find('DrawTime', $p.Id)); $on = snap $q; stopAll; $off = snap $q; reg_ hideCapture 1; $p = app $N 2500; $hid = snap $q; $vis = [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id)); $d1 = unlike $on $off; $d2 = unlike $hid $off; "  INFO 창이 없을 때와 다른 점: 보통 $d1, 숨기기 $d2(그중 검은 점 $(@($hid | Where-Object { ($_ -band 0xFFFFFF) -eq 0 }).Count), 보통 창과 다른 점 $(unlike $hid $on)), 위치 $($q -join ',')"; $set = (Get-ItemProperty $K).hideCapture; if ($set) { ok '방송 화면에서 숨기기: 화면 캡처에 큰 창이 나오지 않음' ($d1 -gt 300 -and $d2 -lt 20 -and $vis) } else { ok '방송 화면에서 숨기기를 지원하지 않는 Windows: 켜진 것으로 두지 않고 알림' ($d2 -gt 300 -and $vis -and ([U]::All($p.Id) -match '^#32770 보임')); '  SKIP 이 Windows에서는 숨기기를 확인할 수 없음' }
 }
+if ($Part -eq 'order') {
+'== 창 순서'
+@'
+param($x, $t) Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = $t; $f.StartPosition = 'Manual'; $f.Left = $x; $f.Top = 30; $f.Width = 420; $f.Height = 500; [Windows.Forms.Application]::Run($f)
+'@ | Set-Content "$T\o.ps1"; function form($x, $t) { $f = Start-Process powershell.exe "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $T\o.ps1 $x $t" -PassThru; foreach ($i in 1..30) { Start-Sleep -Milliseconds 500; $f.Refresh(); if ($f.MainWindowHandle -ne 0) { break } }; $f.MainWindowHandle }
+function desktop { $sh.ToggleDesktop(); Start-Sleep 2 }
+$sh = New-Object -ComObject Shell.Application; $wa = [U]::Rect([U]::Find('Progman')); "  INFO 바탕화면 $($wa -join ',')"; $right = $wa[2] - 300
+$A = form $right 'A'; $B = form ($right - 60) 'B'; "  INFO 시험용 창 $A $B"
+foreach ($v in 'v17', 'new') { $new = $v -eq 'new'; $say = { param($t, $x) if ($new) { ok $t $x } else { "  INFO v17: $(if ($x) { '정상' } else { '문제 재현' }) - $t" } }      # 공개된 v17에서는 문제가 재현되는지만 적는다
+    fresh; $p = app $(if ($new) { $N } else { "$T\v17" }) 3000; $w = [U]::Find('DrawTime', $p.Id); $q = [U]::Rect($w); $tx = $q[0] + 130; $ty = $q[1] + 34      # 큰 창의 이름 줄
+    & $say '켠 뒤 12초 동안 그대로 두어도 순서가 바뀌지 않음' $(& { $r0 = [U]::Rank($w) -lt [U]::Rank($A); Start-Sleep 12; $r0 -and [U]::Rank($w) -lt [U]::Rank($A) })
+    [U]::Click($tx, $ty); & $say '큰 창을 누르면 앞으로 옴' ([U]::Rank($w) -lt [U]::Rank($A) -and [U]::Rank($w) -lt [U]::Rank($B)); $a0 = [U]::Rect($A); $b0 = [U]::Rect($B); [U]::Click($b0[0] + 15, $b0[3] - 20); & $say '다른 창을 누르면 그 창만 앞으로 옴' ([U]::Rank($B) -lt [U]::Rank($w) -and [U]::Rank($w) -lt [U]::Rank($A))
+    $dx = 300; $dy = $wa[3] - 150; $c = [U]::Cls([U]::At($dx, $dy)); [U]::Click($dx, $dy); Start-Sleep 1; "  INFO 빈 바탕화면을 누름: $c, 앞 창 $([U]::Cls([U]::GetForegroundWindow()))"; & $say '빈 바탕화면을 눌러도 순서가 바뀌지 않음' ([U]::Rank($B) -lt [U]::Rank($w) -and [U]::Rank($w) -lt [U]::Rank($A) -and -not [U]::Top($w))
+    [U]::Click($b0[0] + 15, $b0[3] - 20); Start-Sleep 1; desktop; "  INFO 바탕화면 보기: 앞 창 $([U]::Cls([U]::GetForegroundWindow())), 큰 창 맨 위 $([U]::Top($w)), 그 자리의 창 $([U]::Cls([U]::At($tx, $ty)))"; & $say '[바탕화면 보기]에서도 큰 창이 보임' ([U]::At($tx, $ty) -eq $w)
+    desktop; "  INFO 되돌림: 앞 창 $([U]::Cls([U]::GetForegroundWindow())) $([U]::Text([U]::GetForegroundWindow())), 순서 B $([U]::Rank($B)) 큰 창 $([U]::Rank($w)) A $([U]::Rank($A))"; & $say '끝나면 원래 순서로 돌아옴' ([U]::Rank($B) -lt [U]::Rank($w) -and [U]::Rank($w) -lt [U]::Rank($A) -and -not [U]::Top($w))
+    [U]::Click($b0[0] + 15, $b0[3] - 20); [void][U]::PostMessage($w, 0x8001, [IntPtr]0, [IntPtr]0x0202); Start-Sleep 1; & $say '알림 영역의 아이콘을 누르면 앞으로 오고 맨 위 창은 아님' ([U]::Rank($w) -lt [U]::Rank($B) -and -not [U]::Top($w)); Start-Sleep 10; & $say '부르고 10초가 지나도 뒤로 가지 않음' ([U]::Rank($w) -lt [U]::Rank($B)) }
+Get-Process powershell -ErrorAction Ignore | Where-Object { $_.MainWindowTitle -in 'A', 'B' } | Stop-Process -Force
+}
+if ($Part -ne 'order') {
 '== 그림 프로그램 준비'; fresh; reg_ input 1; reg_ idle 0; $p = app $N; $paint = Get-Command mspaint -ErrorAction Ignore
 $canvas = $null
 if ($paint) { Start-Process mspaint; Start-Sleep 6; $c = Get-Process mspaint -ErrorAction Ignore | Select-Object -First 1; if ($c) { $canvas = $c.MainWindowHandle } }
@@ -87,8 +109,8 @@ stopAll; Set-ItemProperty $R IsReadOnly $true; $p = app $N; front; [U]::Drag($cx
 $x = Get-Content $R -Raw; [IO.File]::WriteAllBytes($R, [byte[]]::new(64)); $p = app $N; ok '0으로 채워진 기록은 원본을 따로 남기고 예비본에서 바로 되살림' ((Test-Path "$D\record_damaged.txt") -and (Get-Content $R -Raw) -eq $x); stopAll
 Get-ChildItem $D | ForEach-Object { "  INFO 기록 폴더: $($_.Name) $($_.Length)" }
 
-'== Migration (공개된 v15, v16에서)'
-foreach ($v in 15, 16) { fresh; reg_ input 1; reg_ quoteMin 30; reg_ idle 3; Set-ItemProperty $K apps 'my paint.exe|b.exe'; "2024-02-29 3600`n2025-12-31 7261`n" | Set-Content -NoNewline $R; $o = app "$T\v$v"; $s0 = Get-Item $K | Select-Object -Expand Property | Sort-Object; $v0 = $s0 | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }
+'== Migration (공개된 v15, v17에서)'
+foreach ($v in 15, 17) { fresh; reg_ input 1; reg_ quoteMin 30; reg_ idle 3; Set-ItemProperty $K apps 'my paint.exe|b.exe'; "2024-02-29 3600`n2025-12-31 7261`n" | Set-Content -NoNewline $R; $o = app "$T\v$v"; $s0 = Get-Item $K | Select-Object -Expand Property | Sort-Object; $v0 = $s0 | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }
     $n_ = app $N 4000; $o.Refresh(); ok "v$v 위에 켜면 이전 것을 끝내고 이어받음" ($o.HasExited -and -not $n_.HasExited); $v1 = Get-Item $K | Select-Object -Expand Property | Sort-Object | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }; ok "v$v 설정 그대로" (($v0 -join ';') -eq ($v1 -join ';')); ok "v$v 기록 그대로" ((Get-Content $R -Raw) -eq "2024-02-29 3600`n2025-12-31 7261`n") }
 
 '== 업데이트 확인 (실제 GitHub, 한 번씩)'
@@ -115,12 +137,13 @@ fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = 'aA1!' + [Gu
 $a = [U]::As('dtother', $pw, $open, $false); $b = [U]::As('dtother', $pw, $R, $false); $c = [U]::As('dtother', $pw, $R, $true); ok "다른 Windows 계정은 기록을 읽지도 고치지도 못함(공용 파일 읽기 $a, 기록 읽기 $b, 쓰기 $c)" ($a -eq '됨' -and $b -eq '거부' -and $c -eq '거부' -and (Get-Content $R -Raw).Trim() -eq '2026-12-01 1'); net user dtother /delete | Out-Null
 $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction Ignore | Select-Object -First 1; $st = Get-MpComputerStatus -ErrorAction Ignore; "  INFO Defender $($st.AMEngineVersion) 정의 $($st.AntivirusSignatureVersion) 서비스 $($st.AMServiceEnabled)"
 $ex = try { @((Get-MpPreference -ErrorAction Stop).ExclusionPath) } catch { @() }; $ex | Where-Object { $_ } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Ignore }      # 시험용 PC는 드라이브 전체가 검사에서 빠져 있다
-if ($mp) { foreach ($f in (Resolve-Path "$N\Drawing_Time.exe").Path, (Resolve-Path "$Out\v16.zip").Path, (Resolve-Path "$T\v16\Drawing_Time.exe").Path) { $o = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1; "  INFO Defender $(Split-Path $f -Leaf): 코드 $LASTEXITCODE, $($o | Select-Object -Last 1)" } }
+if ($mp) { foreach ($f in (Resolve-Path "$N\Drawing_Time.exe").Path, (Resolve-Path "$Out\v17.zip").Path, (Resolve-Path "$T\v17\Drawing_Time.exe").Path) { $o = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1; "  INFO Defender $(Split-Path $f -Leaf): 코드 $LASTEXITCODE, $($o | Select-Object -Last 1)" } }
 
 '== Performance'
 fresh; $s = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$N\Drawing_Time.exe" -PassThru; while ([U]::Find('DrawTime', $p.Id) -eq 0 -or -not [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id))) { Start-Sleep -Milliseconds 5; if ($s.ElapsedMilliseconds -gt 20000) { break } }; "  INFO 켜는 시간 $($s.ElapsedMilliseconds)ms"; Start-Sleep 12
 $mhz = (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed; function cpu($c, $ms) { [Math]::Round(([U]::Cyc($p.Handle) - $c) / ($mhz * 1000 * $ms) * 100, 2) }
 $c0 = [U]::Cyc($p.Handle); $g0 = [U]::GetGuiResources($p.Handle, 0); Start-Sleep 20; $cpu = cpu $c0 20000; $p.Refresh(); "  INFO 쉬는 중 CPU $cpu%(코어 1개 기준, 주기로 계산), 메모리 $([Math]::Round($p.PrivateMemorySize64 / 1MB, 1))MB, GDI $g0"; ok '쉬는 중 CPU 3% 미만(0이면 측정 실패)' ($cpu -gt 0 -and $cpu -lt 3)
 reg_ input 1; stopAll; $p = app $N 3000; front; $c0 = [U]::Cyc($p.Handle); $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Drag($cx, $cy, 10000); $cpu = cpu $c0 $s.ElapsedMilliseconds; "  INFO 그리는 중 CPU $cpu%"; ok '그리는 중 CPU 10% 미만(0이면 측정 실패)' ($cpu -gt 0 -and $cpu -lt 10); ok 'GDI 객체가 늘어나지 않음' ([U]::GetGuiResources($p.Handle, 0) -lt 200)
+}
 }
 stopAll; Stop-Process -Name mspaint -Force -ErrorAction Ignore; "실패 $script:Fails"; exit $script:Fails
