@@ -15,15 +15,20 @@ static bool fromZip() {                    // 압축을 풀지 않고 연 경우
 static DWORD winBuild() {
     typedef LONG(WINAPI * F)(OSVERSIONINFOW *); F f = (F)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"); OSVERSIONINFOW v{}; v.dwOSVersionInfoSize = sizeof v; return f && !f(&v) ? v.dwBuildNumber : 0;
 }
-static bool canHide() { return winBuild() >= 19041; }        // 이전 버전에서는 숨는 대신 검은 상자로 나온다
+static bool canHide() {                     // 19041보다 낮으면 숨는 대신 검은 상자로 나온다. 그보다 높아도 이 앱 같은 반투명 창은 거절하는 Windows가 있어(Server 2022에서 오류 8) 보이지 않는 창으로 한 번 물어본다
+    static int can = -1; if (can >= 0) return can; if (winBuild() < 19041) return can = 0;
+    HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"DrawTimeToast", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, g_inst, 0); if (!h) return false;
+    can = SetWindowDisplayAffinity(h, 0x11) != 0; DestroyWindow(h); return can;
+}
+static const wchar_t *NO_HIDE = L"이 PC에서는 방송 화면에서 숨길 수 없습니다. 방송할 때는 작은 시간 창을 꺼 주세요.";
 static bool applyCapture() {               // 방송이나 녹화 화면에서 이 앱의 창을 뺀다. 내 모니터에는 그대로 보인다
-    static bool used; bool hide = getNum(L"hideCapture", 0) && canHide(), all = true; if (!hide && !used) return true; used = true;      // 켠 적이 없으면 Windows에 아무것도 요청하지 않는다
+    static bool used; bool hide = getNum(L"hideCapture", 0), all = true; if (hide && !canHide()) return false; if (!hide && !used) return true; used = true;      // 켠 적이 없으면 Windows에 아무것도 요청하지 않는다
     for (HWND w : { g_wnd, g_toast, g_mini, g_miniX }) all &= SetWindowDisplayAffinity(w, hide ? 0x11 : 0) != 0;      // 0x11 WDA_EXCLUDEFROMCAPTURE
     return all;
 }
 static void toggleCapture(HWND owner) {
     bool on = !getNum(L"hideCapture", 0); setNum(L"hideCapture", on);
-    if (on && !applyCapture()) { setNum(L"hideCapture", 0); applyCapture(); MessageBoxW(owner, L"이 PC에서는 방송 화면에서 숨길 수 없습니다. 방송할 때는 작은 시간 창을 꺼 주세요.", L"Drawing_Time", MB_ICONINFORMATION); }
+    if (on && !applyCapture()) { setNum(L"hideCapture", 0); applyCapture(); MessageBoxW(owner, NO_HIDE, L"Drawing_Time", MB_ICONINFORMATION); }
     else applyCapture();
 }
 static void addApp() { if (g_other.empty()) return; W a = getStr(L"apps"); setStr(L"apps", a.empty() ? g_other : a + L"|" + g_other); recheckFront(); }

@@ -16,7 +16,7 @@ static i64 stroke(Dev &d, int ms, BYTE status) {        // 보고를 5ms마다 �
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     out = _wfopen(L"test_app.txt", L"w"); g_inst = hi; ULONG_PTR tok; GdiplusStartupInput gi; GdiplusStartup(&tok, &gi, 0); loadFonts();
     wchar_t p[MAX_PATH]; GetTempPathW(MAX_PATH, p); g_dir = W(p) + L"DrawTimeTest"; CreateDirectoryW(g_dir.c_str(), 0); g_day = today(); g_tablet = true;
-    WNDCLASSW c{}; c.lpfnWndProc = DefWindowProcW; c.hInstance = hi; c.lpszClassName = L"T"; RegisterClassW(&c); const DWORD ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    WNDCLASSW c{}; c.lpfnWndProc = DefWindowProcW; c.hInstance = hi; c.lpszClassName = L"DrawTimeToast"; RegisterClassW(&c); c.lpszClassName = L"T"; RegisterClassW(&c); const DWORD ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     for (HWND *w : { &g_wnd, &g_toast, &g_mini, &g_miniX }) *w = CreateWindowExW(ex, L"T", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0);
     // ---- 펜 신호에서 기록까지 ----
     ok("hid.dll을 시스템 폴더에서 불러옴", loadHid());
@@ -66,8 +66,6 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     // ---- 글자 대비: WCAG 2.1 AA는 보통 크기의 글자에 4.5 이상을 요구한다 ----
     { auto lum = [](Color c) { auto f = [](int v) { double x = v / 255.; return x <= .03928 ? x / 12.92 : pow((x + .055) / 1.055, 2.4); }; return .2126 * f(c.GetR()) + .7152 * f(c.GetG()) + .0722 * f(c.GetB()); }; auto cr = [&](Color a, Color b) { double x = lum(a), y = lum(b); return (max(x, y) + .05) / (min(x, y) + .05); };
       const Color WH(255, 255, 255, 255), HOV(255, 234, 237, 240); double low = 99; for (Color t : { INK, SUB, BLUE }) for (Color b : { WH, LINE, PALE, HOV }) low = min(low, cr(t, b)); low = min(low, min(cr(WH, BLUE), cr(RED, WH))); fprintf(out, "INFO 가장 낮은 글자 대비 %.2f\n", low); ok("글자 대비가 모두 4.5 이상", low >= 4.5); }
-    { HWND h = CreateWindowExW(ex, L"T", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0); auto aff = [&](const char *t) { SetLastError(0); BOOL b = SetWindowDisplayAffinity(h, 0x11); DWORD e = GetLastError(), v = 99; GetWindowDisplayAffinity(h, &v); fprintf(out, "INFO 방송 숨기기 %s: 빌드 %lu, 결과 %d, 오류 %lu, 값 0x%lx\n", t, winBuild(), b, e, v); SetWindowDisplayAffinity(h, 0); };
-      aff("그리기 전"); { Canvas k(20, 20); k.show(h, { 0, 0 }); } aff("그린 뒤"); ShowWindow(h, SW_SHOWNOACTIVATE); aff("보인 뒤"); DestroyWindow(h); }
     // ---- 의견 보내기와 개발 기록 ----
     { setAct(S_COPY); W got; if (OpenClipboard(0)) { HANDLE m = GetClipboardData(CF_UNICODETEXT); if (m) { got = (wchar_t *)GlobalLock(m); GlobalUnlock(m); } CloseClipboard(); } ok("메일 주소를 복사", g_copied && got == DEV_MAIL); setAct(S_QUOTE); ok("다른 것을 누르면 복사 표시가 돌아옴", !g_copied); bool none = true; for (auto &e : HISTORY) none &= !*e.side; ok("개발 기록에 날짜가 없음", none); }
     // ---- 명언과 설명 풍선 ----

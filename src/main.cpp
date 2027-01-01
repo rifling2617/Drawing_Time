@@ -829,9 +829,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     if (!g_wnd || !g_toast || !g_mini || !g_miniX) return 1;
     loadHid(); scanDevices(); g_lastSave = g_intro = g_chart = now(); g_raiseUntil = now() + 8000;      // 켠 직후 잠깐 앞에 보인다
     const bool guide = !getNum(L"guideDone", 0); if (!g_demo) fixAutorun(); else if (!guide) openPaint();      // 안내가 있으면 그림판은 그 단계에서 연다
-    applyCapture();
+    const bool shown = !applyCapture(); if (shown) setNum(L"hideCapture", 0);      // 숨기지 못했는데 켜진 것으로 보이면 안 된다
     updateQuote(); paint(); ShowWindow(g_wnd, SW_SHOWNOACTIVATE); order(true); tray(NIM_ADD); taskButton(getNum(L"taskbar", 1)); SetTimer(g_wnd, 1, 15, 0);
     if (!g_demo) checkUpdate();
+    if (shown) MessageBoxW(g_wnd, NO_HIDE, L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST);
     if (guide) openGuide(fromZip() ? ST_UNZIP : ST_HELLO);
     MSG msg; while (GetMessageW(&msg, 0, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     return 0;
