@@ -27,6 +27,7 @@ public static class U {
   public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Ri, r.B }; }
   public static bool Alive(IntPtr h) { IntPtr r; return SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 5000, out r) != IntPtr.Zero; }
   public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); keybd_event(k, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(120); }
+  public static void Pull(int x, int y, int dx, int dy) { SetCursorPos(x, y); System.Threading.Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); for (int i = 1; i <= 20; i++) { System.Threading.Thread.Sleep(20); SetCursorPos(x + dx * i / 20, y + dy * i / 20); } System.Threading.Thread.Sleep(100); mouse_event(4, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(400); }
   public static void Drag(int x, int y, int ms) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, IntPtr.Zero); var t = Environment.TickCount64; int i = 0; while (Environment.TickCount64 - t < ms) { mouse_event(1, i % 80 < 40 ? 3 : -3, i % 20 < 10 ? 2 : -2, 0, IntPtr.Zero); i++; System.Threading.Thread.Sleep(8); } mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(30); mouse_event(4, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(400); }
   [DllImport("advapi32", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool LogonUser(string u, string d, string p, int t, int v, out IntPtr h);
@@ -95,6 +96,9 @@ if ($Part -eq 'app') {
 '== E2E'
 $a = sec; [U]::Drag($cx, $cy, 4000); Start-Sleep 11; $b = sec; ok "그림 프로그램에서 4초 그으면 3~5초 저장됨($a > $b)" ($b - $a -ge 3 -and $b - $a -le 5)
 $m = [U]::Find('DrawTimeMini', $p.Id); ok '그리는 동안 작은 시간이 뜸' ([U]::IsWindowVisible($m))
+$k = [U]::Rect([U]::Find('DrawTimeX', $p.Id)); [U]::Click($k[0] + 12, $k[1] + 13); Start-Sleep -Milliseconds 500; $r0 = [U]::Rect($m); [U]::Pull($r0[0] + 50, $r0[1] + 14, -150, 220); $r1 = [U]::Rect($m); ok "자물쇠를 풀고 끌면 작은 시간이 따라 옴($($r0[0]),$($r0[1]) > $($r1[0]),$($r1[1]))" ($r1[0] -eq $r0[0] - 150 -and $r1[1] -eq $r0[1] + 220 -and (Get-ItemProperty $K).miniX -eq $r1[0])
+$k = [U]::Rect([U]::Find('DrawTimeX', $p.Id)); [U]::Click($k[0] + 12, $k[1] + 13); Start-Sleep -Milliseconds 500; [U]::Pull($r1[0] + 50, $r1[1] + 14, 100, 60); $r2 = [U]::Rect($m); ok '다시 고정하면 끌리지 않고, 누르면 아래 그림 프로그램에 닿음' (($r2 -join ',') -eq ($r1 -join ',') -and [U]::GetAncestor([U]::At($r1[0] + 50, $r1[1] + 14), 2) -eq $canvas)
+$w = [U]::Find('DrawTime', $p.Id); [void][U]::PostMessage($w, 0x8001, [IntPtr]0, [IntPtr]0x0202); Start-Sleep 1; $q0 = [U]::Rect($w); [U]::Pull($q0[0] + 130, $q0[1] + 34, -80, 30); $q1 = [U]::Rect($w); ok '이름 줄을 끌면 큰 창이 따라 옴' ($q1[0] -eq $q0[0] - 80 -and $q1[1] -eq $q0[1] + 30); [U]::Pull($q1[0] + 21, $q1[1] + 300, -60, 0); $q2 = [U]::Rect($w); ok "왼쪽 가장자리를 끌면 넓어지고 오른쪽은 제자리($($q1 -join ',') > $($q2 -join ','))" ($q2[0] -eq $q1[0] - 60 -and $q2[2] -eq $q1[2]); [U]::Pull($q2[0] + 21, $q2[1] + 300, 60, 0); [U]::Pull($q1[0] + 130, $q1[1] + 34, 80, -30); front
 ok '레지스트리 자동 실행을 저절로 등록하지 않음' (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' DrawTime -ErrorAction Ignore))
 
 '== Abuse Case'
