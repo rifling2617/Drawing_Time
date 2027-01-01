@@ -6,6 +6,7 @@ enum { ST_UNZIP = -1, ST_HELLO, ST_INPUT, ST_TABLET, ST_PEN, ST_APP, ST_STREAM, 
 const float GW = 480, GH = 640, GP = 32; const RectF PAD_BOX(GP, 236, GW - 2 * GP, 170);
 const i64 NEED_MS = 3000;                  // 이만큼 그으면 통과
 static int g_gStep, g_gHot, g_gFocus = -1; static bool g_gHelp, g_gInk; static std::vector<Spot> g_gSpots; static std::vector<std::vector<PointF>> g_ink;
+static RectF g_gPress; static i64 g_gPressT = -10000;      // 방금 누른 버튼의 자리와 시각
 static Tracker g_prac; static i64 g_pracMs, g_pracUp = -1, g_inkMs, g_inkT, g_appBase; static bool g_appSeen;
 
 static bool fromZip() {                    // 압축을 풀지 않고 연 경우 Windows가 임시 폴더에 풀어 실행한다
@@ -64,10 +65,6 @@ static bool copyMail() {
     if (!OpenClipboard(g_wnd)) { GlobalFree(m); return false; }
     EmptyClipboard(); bool ok = SetClipboardData(CF_UNICODETEXT, m); CloseClipboard(); if (!ok) GlobalFree(m); return ok;
 }
-static void sendMail(HWND owner) {         // 새 메일 창만 연다. 제목은 "Drawing_Time v16 의견"
-    if (openQuiet(L"mailto:" DEV_MAIL L"?subject=Drawing_Time%20" APP_VERSION L"%20%EC%9D%98%EA%B2%AC")) return;
-    bool ok = copyMail(); MessageBoxW(owner, ok ? L"메일 프로그램을 열지 못해 주소를 대신 복사했습니다. 쓰시는 메일에서 받는 사람 칸에 붙여 넣어 주세요.\n\n" DEV_MAIL : L"메일 프로그램을 열지 못했습니다. 쓰시는 메일에서 이 주소로 보내 주세요.\n\n" DEV_MAIL, L"Drawing_Time", MB_ICONINFORMATION);
-}
 static void makeReport(HWND owner) {
     wchar_t p[MAX_PATH] = L"", win[MAX_PATH] = L"", b[64]; SHGetFolderPathW(0, CSIDL_DESKTOPDIRECTORY, 0, 0, p); SYSTEMTIME t; GetLocalTime(&t);
     swprintf(b, 64, L"\\Drawing_Time_Report_%04d%02d%02d_%02d%02d%02d.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); W path = W(p) + b;
@@ -107,19 +104,19 @@ static void guideTick() {
 }
 
 // ---- 그리기 ----
-static float para(Graphics &g, const W &s, float y, FontFamily *f = 0, float px = 15, Color c = Color(255, 78, 89, 104), float x = GP, float w = GW - 2 * GP) {
+static float para(Graphics &g, const W &s, float y, FontFamily *f = 0, float px = 15, Color c = TX, float x = GP, float w = GW - 2 * GP) {
     for (auto &l : wrap(g, s, f ? f : g_med, px, w)) { text(g, l, f ? f : g_med, px, x, y, c); y += px * 1.6f; } return y;
 }
 static float item(Graphics &g, int n, const W &s, float y) {        // 번호가 붙은 할 일
-    box(g, GP, y, 26, 26, 13, PALE); text(g, std::to_wstring(n), g_bold, 14, GP + 13, y + 4, BLUE, 1); return max(para(g, s, y + 2, 0, 15, INK, GP + 38, GW - 2 * GP - 38), y + 28) + 10;
+    box(g, GP, y, 26, 26, 13, PALE); text(g, std::to_wstring(n), g_bold, 14, GP + 13, y + 4, ACCTX, 1); return max(para(g, s, y + 2, 0, 15, INK, GP + 38, GW - 2 * GP - 38), y + 28) + 10;
 }
 static float check(Graphics &g, bool on, const W &s, float y) {
-    box(g, GP, y, 24, 24, 12, on ? BLUE : Color(255, 229, 232, 235)); Pen p(Color(255, 255, 255, 255), 2.4f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    box(g, GP, y, 24, 24, 12, on ? ACC : OFF); Pen p(on ? ONACC : BG, 2.4f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
     PointF v[3] = { PointF(GP + 7, y + 12.5f), PointF(GP + 10.8f, y + 16.2f), PointF(GP + 17, y + 8.5f) }; g.DrawLines(&p, v, 3); return max(para(g, s, y + 1, 0, 15, on ? INK : SUB, GP + 36, GW - 2 * GP - 36), y + 26) + 8;
 }
 static void button(Graphics &g, float x, float y, float w, float h, const W &s, int id, int kind) {      // kind 0 회색, 1 파랑, 2 못 누름
-    bool hot = g_gHot == id; box(g, x, y, w, h, 14, kind == 1 ? hot ? Color(255, 18, 76, 176) : BLUE : hot && !kind ? Color(255, 229, 232, 235) : LINE);
-    text(g, s, g_bold, 15, x + w / 2, y + (h - 21) / 2, kind == 1 ? Color(255, 255, 255, 255) : kind ? Color(255, 176, 184, 193) : Color(255, 78, 89, 104), 1); if (kind < 2) g_gSpots.push_back({ RectF(x, y, w, h), id });
+    bool hot = g_gHot == id; box(g, x, y, w, h, 14, kind == 1 ? hot ? ACCHOT : ACC : hot && !kind ? HOV : LINE);
+    text(g, s, g_bold, 15, x + w / 2, y + (h - 21) / 2, kind == 1 ? ONACC : kind ? OFF : TX, 1); if (kind < 2) g_gSpots.push_back({ RectF(x, y, w, h), id });
 }
 static float gToggle(Graphics &g, float y, const W &t, const W &d, int id, bool on) {
     text(g, t, g_bold, 15, GP, y, INK); drawToggle(g, GW - GP - 44, y, on); g_gSpots.push_back({ RectF(GP - 8, y - 8, GW - 2 * GP + 16, 38), id }); return para(g, d, y + 28, 0, 13, SUB) + 16;
@@ -150,8 +147,8 @@ static void drawHelp(Graphics &g) {
     button(g, GP, GH - 86, w, 52, L"돌아가서 다시 하기", G_HELPBACK, 1); button(g, GP + w + 10, GH - 86, w, 52, L"일단 넘어가기", G_FORCE, 0);
 }
 static void drawGuide(Graphics &g) {
-    g.Clear(Color(255, 255, 255, 255)); g_gSpots.clear(); wchar_t b[64]; bool ok = stepOk(); const bool mo = g_demo || g_input == IN_MOUSE, bo = !g_demo && g_input == IN_BOTH; float y = 72; const Color TX(255, 78, 89, 104);
-    if (g_gStep >= 0) for (int i = 0; i < ST_COUNT; i++) box(g, GP + i * 30.f, 34, 24, 5, 2.5f, i <= g_gStep ? BLUE : Color(255, 229, 232, 235));
+    g.Clear(BG); g_gSpots.clear(); wchar_t b[64]; bool ok = stepOk(); const bool mo = g_demo || g_input == IN_MOUSE, bo = !g_demo && g_input == IN_BOTH; float y = 72; 
+    if (g_gStep >= 0) for (int i = 0; i < ST_COUNT; i++) box(g, GP + i * 30.f, 34, 24, 5, 2.5f, i <= g_gStep ? ACC : OFF);
     if (g_gStep >= 0 && g_gStep < ST_DONE) { float w = textW(g, L"나중에 하기", g_med, 13); text(g, L"나중에 하기", g_med, 13, GW - GP - w, 27, g_gHot == G_LATER ? INK : SUB); g_gSpots.push_back({ RectF(GW - GP - w - 8, 20, w + 16, 32), G_LATER }); }
     if (g_gHelp) { drawHelp(g); goto focus; }
     {
@@ -165,24 +162,24 @@ static void drawGuide(Graphics &g) {
         text(g, L"반가워요!", g_bold, 28, GP, y, INK); y = para(g, L"Drawing_Time은 진짜 그린 시간만 재서 보여 주는 앱이에요.", y + 54, 0, 17, INK) + 6;
         y = para(g, L"2분이면 준비가 끝나요. 화면에 나오는 대로 하나씩만 따라 해 주세요.", y) + 22;
         y = check(g, true, L"시작 버튼도, 정지 버튼도 없어요. 그으면 오르고, 손을 놓으면 알아서 멈춰요.", y); y = check(g, true, L"그림, 화면, 키보드 입력은 기록하지 않아요.", y); y = check(g, true, L"기록은 이 PC에만 남고, 어디에도 보내지 않아요.", y);
-        if (g_demo) para(g, L"지금은 체험판이라 펜 대신 마우스로 해 볼 수 있어요.", y + 10, 0, 13, BLUE);
+        if (g_demo) para(g, L"지금은 체험판이라 펜 대신 마우스로 해 볼 수 있어요.", y + 10, 0, 13, ACCTX);
         next = L"시작하기";
     } else if (g_gStep == ST_INPUT) {
         text(g, L"무엇으로 그리세요?", g_bold, 24, GP, y, INK); y = para(g, L"고른 도구로 그은 시간만 세요. 나중에 설정에서 바꿀 수 있어요.", y + 46) + 20;
         static const wchar_t *N[] = { L"태블릿 펜", L"마우스", L"둘 다" }, *D[] = { L"와콤, 휴이온, XP-Pen 같은 태블릿으로 그려요.", L"태블릿 없이 마우스로 그려요.", L"펜과 마우스를 번갈아 써요." };
         for (int i = 0; i < 3; i++) {
-            bool sel = i == g_input; box(g, GP, y, GW - 2 * GP, 78, 16, sel ? BLUE : g_gHot == G_INPUT + i ? Color(255, 229, 232, 235) : LINE); if (sel) box(g, GP + 2, y + 2, GW - 2 * GP - 4, 74, 14, PALE);
-            text(g, N[i], g_bold, 17, GP + 20, y + 16, sel ? BLUE : INK); text(g, D[i], g_med, 13, GP + 20, y + 43, TX); g_gSpots.push_back({ RectF(GP, y, GW - 2 * GP, 78), G_INPUT + i }); y += 90;
+            bool sel = i == g_input; box(g, GP, y, GW - 2 * GP, 78, 16, sel ? ACC : g_gHot == G_INPUT + i ? HOV : LINE); if (sel) box(g, GP + 2, y + 2, GW - 2 * GP - 4, 74, 14, PALE);
+            text(g, N[i], g_bold, 17, GP + 20, y + 16, sel ? ACCTX : INK); text(g, D[i], g_med, 13, GP + 20, y + 43, TX); g_gSpots.push_back({ RectF(GP, y, GW - 2 * GP, 78), G_INPUT + i }); y += 90;
         }
     } else if (g_gStep == ST_TABLET) {
         text(g, L"태블릿을 연결해 주세요", g_bold, 24, GP, y, INK); y = para(g, !g_demo && g_input == IN_BOTH ? L"태블릿을 평소처럼 PC에 연결해 주세요. 지금 없다면 그냥 [다음]을 눌러 마우스로 먼저 해도 돼요." : L"그림 그릴 때 쓰는 태블릿을 평소처럼 PC에 연결해 주세요. 연결하면 이 화면이 알아서 바뀌어요.", y + 46) + 30;
-        bool tab = g_demo || g_tablet; box(g, GP, y, GW - 2 * GP, 130, 20, tab ? PALE : LINE); drawTabletIcon(g, GW / 2, y + 44, tab ? BLUE : Color(255, 176, 184, 193));
-        text(g, g_demo ? L"체험판은 태블릿 없이도 돼요" : tab ? L"태블릿을 찾았어요!" : L"태블릿을 기다리고 있어요", g_bold, 17, GW / 2, y + 88, tab ? BLUE : SUB, 1); help = !ok;
+        bool tab = g_demo || g_tablet; box(g, GP, y, GW - 2 * GP, 130, 20, tab ? PALE : LINE); drawTabletIcon(g, GW / 2, y + 44, tab ? ACCTX : SUB);
+        text(g, g_demo ? L"체험판은 태블릿 없이도 돼요" : tab ? L"태블릿을 찾았어요!" : L"태블릿을 기다리고 있어요", g_bold, 17, GW / 2, y + 88, tab ? ACCTX : SUB, 1); help = !ok;
     } else if (g_gStep == ST_PEN) {
         text(g, bo ? L"펜이나 마우스로 그어 보세요" : mo ? L"마우스로 그어 보세요" : L"펜으로 그어 보세요", g_bold, 24, GP, y, INK);
         y = para(g, bo ? L"아래 네모 안에 펜으로, 또는 마우스 왼쪽 버튼을 누른 채 3초쯤 쓱쓱 그은 다음, 떼 보세요." : mo ? L"아래 네모 안에서 마우스 왼쪽 버튼을 누른 채 3초쯤 쓱쓱 그은 다음, 손을 떼 보세요." : L"아래 네모 안에 태블릿 펜으로 3초쯤 쓱쓱 그은 다음, 펜을 떼 보세요. 잘 그릴 필요 없어요.", y + 46);
         bool on = !g_prac.down.empty(); swprintf(b, 64, L"%.1f초", g_pracMs / 1000.); text(g, b, g_bold, 24, GP, 192, RED); text(g, on ? L"작업중..." : L"멈춤", g_med, 14, GP + textW(g, b, g_bold, 24) + 12, 201, on ? RED : SUB);
-        box(g, PAD_BOX.X, PAD_BOX.Y, PAD_BOX.Width, PAD_BOX.Height, 16, LINE); if (g_ink.empty()) text(g, L"여기에 그어 주세요", g_med, 15, GW / 2, PAD_BOX.Y + 74, Color(255, 176, 184, 193), 1);
+        box(g, PAD_BOX.X, PAD_BOX.Y, PAD_BOX.Width, PAD_BOX.Height, 16, LINE); if (g_ink.empty()) text(g, L"여기에 그어 주세요", g_med, 15, GW / 2, PAD_BOX.Y + 74, SUB, 1);
         Pen p(INK, 3); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound); g.SetClip(PAD_BOX); for (auto &s : g_ink) if (s.size() > 1) g.DrawLines(&p, s.data(), (INT)s.size()); g.ResetClip();
         y = PAD_BOX.Y + PAD_BOX.Height + 18; y = check(g, penDone(), penDone() ? L"그으니까 시간이 올랐어요" : L"3초 넘게 긋기", y); y = check(g, g_liftOk, g_liftOk ? idleNow() ? L"떼니까 멈췄어요. 실제로 그릴 때는 생각할 시간을 위해 " + idleText() + L" 더 세고 멈춰요. 설정에서 바꿀 수 있어요." : W(L"떼니까 바로 멈췄어요") : L"떼고 1초 기다리기", y);
         if (!mouseOn() && !penDone() && g_inkMs > 2000) para(g, L"선은 그려지는데 펜 신호가 오지 않아요. 마우스로 그리신다면 [이전]을 눌러 도구를 바꿔 주세요. 펜이 맞다면 [잘 안 돼요]를 눌러 주세요.", y, 0, 13, RED);
@@ -192,26 +189,27 @@ static void drawGuide(Graphics &g) {
         i64 gain = max((i64)0, appGain()); y = check(g, g_appSeen || ok, g_appSeen || ok ? L"그림 프로그램을 알아봤어요" : L"그림 프로그램을 켜서 앞으로 가져오기", y); y = check(g, ok, ok ? L"그림 프로그램에서도 시간이 올라요" : L"캔버스에 3초 넘게 긋기", y) + 6;
         box(g, GP, y, GW - 2 * GP, 76, 16, g_track.counting ? PALE : LINE); swprintf(b, 64, L"%.1f초", gain / 1000.); text(g, b, g_bold, 24, GP + 20, y + 23, RED); text(g, g_track.counting ? L"작업중..." : ok ? L"잘 돼요!" : g_front ? L"캔버스에 그어 주세요" : g_appSeen ? L"그림 프로그램을 눌러 주세요" : L"그림 프로그램을 기다려요", g_med, 14, GW - GP - 20, y + 29, SUB, 2); y += 92;
         if (!ok && !g_front && !g_other.empty() && !g_appSeen) {
-            box(g, GP, y, GW - 2 * GP, 104, 16, Color(255, 255, 247, 230)); y = para(g, L"방금 쓰신 프로그램: " + g_other, y + 12, g_bold, 14, INK, GP + 16, GW - 2 * GP - 32); para(g, L"그림 그리는 프로그램이 맞나요?", y, 0, 13, TX, GP + 16); button(g, GW - GP - 126, y + 20, 110, 38, L"네, 맞아요", G_ADDAPP, 1);
+            box(g, GP, y, GW - 2 * GP, 104, 16, PALE); y = para(g, L"방금 쓰신 프로그램: " + g_other, y + 12, g_bold, 14, INK, GP + 16, GW - 2 * GP - 32); para(g, L"그림 그리는 프로그램이 맞나요?", y, 0, 13, TX, GP + 16); button(g, GW - GP - 126, y + 20, 110, 38, L"네, 맞아요", G_ADDAPP, 1);
         }
         help = !ok;
     } else if (g_gStep == ST_STREAM) {
-        text(g, L"작은 시간 창이 떠요", g_bold, 24, GP, y, INK); y = para(g, L"그림을 그리는 동안 화면 맨 위에 이런 창이 떠요. 오늘 그린 시간이에요. 그림 그리는 데 방해되지 않게 클릭이 그대로 통과해요. 자물쇠를 누르면 원하는 곳으로 끌어 옮길 수 있고, 다시 누르면 고정돼요.", y + 46) + 14;
-        box(g, GP, y, GW - 2 * GP, 74, 16, Color(255, 214, 220, 227)); { float w = miniW(g, 4354000); GraphicsState st = g.Save(); g.TranslateTransform((GW - w) / 2, y + 20); bool c = g_track.counting; g_track.counting = true; drawMini(g, 4354000, w); g_track.counting = c; g.TranslateTransform(w + 1 - BW - 2, 1); drawButtons(g); g.Restore(st); } y += 98;
+        text(g, L"작은 시간 창이 떠요", g_bold, 24, GP, y, INK); y = para(g, L"그림을 그리는 동안 화면 맨 위에 이런 창이 떠요. 오늘 그림 그린 시간이에요. 클릭은 창을 통과해서 그림 그리기를 방해하지 않아요. 자물쇠를 누르면 끌어 옮길 수 있고, 다시 누르면 고정돼요.", y + 46) + 14;
+        box(g, GP, y, GW - 2 * GP, 74, 16, OFF); { float w = miniW(g, 4354000); GraphicsState st = g.Save(); g.TranslateTransform((GW - w) / 2, y + 20); bool c = g_track.counting; g_track.counting = true; drawMini(g, 4354000, w); g_track.counting = c; g.TranslateTransform(w + 1 - BW - 2, 1); drawButtons(g); g.Restore(st); } y += 98;
         y = gToggle(g, y, L"그릴 때 작은 시간 표시", L"창 오른쪽의 X를 눌러도 꺼져요. 꺼도 시간은 계속 재요.", G_MINI, g_miniPos < 5);
         gToggle(g, y, L"방송 화면에서 숨기기", canHide() ? L"방송을 하신다면 켜 주세요. 내 화면에는 보이고 OBS 같은 방송 화면에는 나오지 않게 해요. 방송 전에 OBS 미리보기로 꼭 한 번 확인해 주세요." : L"이 Windows 버전에서는 쓸 수 없어요. 방송할 때는 위의 작은 시간 표시를 꺼 주세요.", G_CAPTURE, getNum(L"hideCapture", 0) != 0);
     } else {
         text(g, L"준비가 끝났어요!", g_bold, 28, GP, y, INK); y = para(g, g_demo ? L"이제 평소처럼 그림만 그리시면 돼요." : L"마지막으로 하나만 골라 주세요.", y + 54, 0, 17, INK) + 14;
         if (!g_demo) y = gToggle(g, y, L"PC를 켜면 자동으로 띄우기", fromZip() ? L"압축을 푼 뒤 다시 열면 켤 수 있어요." : L"켜 두면 매번 찾아서 열지 않아도 돼요. 꺼 두면 직접 열 때만 재요. 나중에 설정에서 바꿀 수 있어요.", G_AUTORUN, autorun());
         y = check(g, true, L"큰 창이 안 보이면 화면 맨 아래 작업 표시줄에서 빨간 스톱워치 아이콘을 눌러 주세요.", y); y = check(g, true, L"20분 그릴 때마다 \"목표 달성!\"이 떠요.", y);
-        y = check(g, true, L"설정은 큰 창의 톱니바퀴예요. 이 안내도 거기서 다시 볼 수 있어요.", y) + 8; box(g, GP, y, GW - 2 * GP, 92, 16, PALE); y = para(g, L"문제가 있으면 알려 주세요", y + 12, g_bold, 14, BLUE, GP + 16);
+        y = check(g, true, L"설정은 큰 창의 톱니바퀴예요. 이 안내도 거기서 다시 볼 수 있어요.", y) + 8; box(g, GP, y, GW - 2 * GP, 92, 16, PALE); y = para(g, L"문제가 있으면 알려 주세요", y + 12, g_bold, 14, ACCTX, GP + 16);
         para(g, L"톱니바퀴 > [테스트 결과 파일 만들기]를 누르면 바탕화면에 파일이 생기고, 보낼 메일 주소가 나와요.", y, 0, 13, INK, GP + 16, GW - 2 * GP - 32); next = L"끝내기";
     }
     float bw = GW - 2 * GP, bx = GP; if (g_gStep > ST_HELLO) { button(g, GP, GH - 86, 92, 52, L"이전", G_BACK, 0); bx += 102; bw -= 102; }
     if (help) button(g, bx, GH - 86, bw, 52, L"잘 안 돼요", G_HELP, 0); else button(g, bx, GH - 86, bw, 52, next, G_NEXT, 1);
     }
 focus:
-    if (g_gFocus >= 0 && g_gFocus < (int)g_gSpots.size()) { RectF r = g_gSpots[g_gFocus].r; GraphicsPath p; rrect(p, r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6, 16); Pen pen(BLUE, 1.6f); g.DrawPath(&pen, &p); }
+    if (g_gPress.Width > 0) flash(g, g_gPress, 14, g_gPressT);
+    if (g_gFocus >= 0 && g_gFocus < (int)g_gSpots.size()) { RectF r = g_gSpots[g_gFocus].r; GraphicsPath p; rrect(p, r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6, 16); Pen pen(ACCTX, 1.6f); g.DrawPath(&pen, &p); }
 }
 
 // ---- 창 ----
@@ -230,6 +228,7 @@ static int nextStep(int step, int dir) {   // 해당 없는 단계는 건너뛴�
     do step += dir; while ((step == ST_INPUT && g_demo) || (step == ST_TABLET && !penOn())); return step;
 }
 static void guideAct(int id) {
+    g_gPress = RectF(); for (auto &s : g_gSpots) if (s.id == id) g_gPress = s.r; g_gPressT = now(); if (g_guide) SetTimer(g_guide, 1, 15, 0);
     if (id >= G_INPUT && id < G_INPUT + 3) { setInput(id - G_INPUT); return; }
     switch (id) {
     case G_NEXT: if (g_gStep >= ST_DONE) { setNum(L"guideDone", 1); DestroyWindow(g_guide); raise(); } else guideGo(nextStep(g_gStep, 1)); break;
@@ -251,6 +250,7 @@ static LRESULT CALLBACK guideProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     PointF at(GET_X_LPARAM(l) / g_gScale, GET_Y_LPARAM(l) / g_gScale); trackShift(m, w);
     switch (m) {
     case WM_ERASEBKGND: return 1;
+    case WM_TIMER: if (now() - g_gPressT > FLASH_MS + 40) { KillTimer(h, 1); g_gPress = RectF(); } InvalidateRect(h, 0, FALSE); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); { float keep = g_scale; g_scale = g_gScale; Canvas c(GW, GH); drawGuide(*c.g); c.g->Flush(FlushIntentionSync); BitBlt(dc, 0, 0, c.w, c.h, c.dc, 0, 0, SRCCOPY); g_scale = keep; } EndPaint(h, &ps); return 0; }
     case WM_LBUTTONDOWN: {
@@ -278,5 +278,5 @@ static void openGuide(int step = ST_HELLO) {
     RECT f = { 0, 0, 0, 0 }; AdjustWindowRect(&f, st, FALSE); float room = (float)(m.rcWork.bottom - m.rcWork.top - (f.bottom - f.top) - 8); g_gScale = min(g_scale, room / GH);     // 화면이 작으면 버튼이 잘리지 않게 줄인다
     RECT r = { 0, 0, (LONG)(GW * g_gScale), (LONG)(GH * g_gScale) }; AdjustWindowRect(&r, st, FALSE); g_gStep = step; guideGo(step);
     g_guide = CreateWindowExW(0, L"DrawTimeGuide", L"Drawing_Time 사용법", st, m.rcWork.left, m.rcWork.top, r.right - r.left, r.bottom - r.top, 0, 0, g_inst, 0);
-    if (g_guide) { guidePlace(); ShowWindow(g_guide, SW_SHOW); SetForegroundWindow(g_guide); }
+    if (g_guide) { darkTitle(g_guide); guidePlace(); ShowWindow(g_guide, SW_SHOW); SetForegroundWindow(g_guide); }
 }

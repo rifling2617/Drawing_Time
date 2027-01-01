@@ -11,21 +11,21 @@ has() { probe | grep -q " $1"; }
 pos() { probe | grep -n " $1" | head -1 | cut -d: -f1; }
 shot() { import -window root -crop "$2" +repage $TMP/$1.png; }
 same() { cmp -s <(convert $TMP/$1.png rgb:-) <(convert $TMP/$2.png rgb:-); }
-BIG=180x60+1280+88; GEAR="1549 73"
+BIG=180x60+1280+114; GEAR="1549 99"
 seen() { for i in 1 2 3 4 5 6 7 8; do P=$(probe); grep -q "^[0-9]* $1" <<<"$P" && return 0; front; done; return 1; }      # probe가 앞 창이 되면 작은 창이 숨을 수 있어 다시 본다
 rect() { seen "$1"; set -- $(grep "^[0-9]* $1" <<<"$P" | head -1 | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); L=$1; T=$2; R=$3; B=$4; }      # 창 위치를 L T R B에 넣는다
 front() { xdotool mousemove 300 600 click 1; sleep 1.8; }         # probe가 앞 창을 바꾸므로 그림판을 다시 앞으로
 # 작은 창의 빨간 숫자가 $1 $2 자리에 화면에 보일 때까지 기다린다(그림 프로그램이 앞이 아니면 숨는 것이 정상이라서)
-shown() { for i in 1 2 3 4 5 6 7 8; do n=$(import -window root -crop 100x26+$1+$2 +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>200 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"); [ "$n" -gt 40 ] && return 0; front; done; echo "INFO 작은 창이 안 보임 $1 $2"; return 1; }
+shown() { for i in 1 2 3 4 5 6 7 8; do n=$(import -window root -crop 100x26+$1+$2 +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>180 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"); [ "$n" -gt 40 ] && return 0; front; done; echo "INFO 작은 창이 안 보임 $1 $2"; return 1; }
 clickat() { xdotool mousemove $1 $2; sleep .15; xdotool click 1; sleep .4; }
-dragto() { xdotool mousemove $1 $2 mousedown 1; for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $(($1+($3-$1)*i/8)) $(($2+($4-$2)*i/8)); sleep .15; done; sleep .3; xdotool mousemove $3 $4; sleep .2; xdotool mouseup 1; sleep .5; }      # 빠르게 끌면 Wine이 커서 좌표를 지나치게 알려줄 때가 있어 천천히 끈다
+dragto() { xdotool mousemove $1 $2 mousedown 1; for i in $(seq 40); do xdotool mousemove $(($1+($3-$1)*i/40)) $(($2+($4-$2)*i/40)); sleep .06; done; sleep .3; xdotool mousemove $3 $4; sleep .2; xdotool mouseup 1; sleep .5; }      # 빠르게 끌면 Wine이 커서 좌표를 지나치게 알려줄 때가 있어 천천히 끈다
 reg() { $WINE reg query "HKCU\\Software\\$1" /v $2 2>/dev/null | tr -d '\r' | awk '/REG_/{print $NF}'; }
 draw() { xdotool mousemove 200 300 mousedown 1; for i in $(seq ${1:-10}); do xdotool mousemove $((200+i*10)) $((300+i*5)); sleep .03; done; xdotool mouseup 1; }
 up() { ps -eo args | grep -q "^Z:.*$1"; }
 x86_64-w64-mingw32-gcc -mwindows -o $TMP/probe.exe "$HERE/probe.c"
 
 echo "== Smoke"; kill_wine; $WINE reg delete 'HKCU\Software\DrawTimeDemo' /f >/dev/null 2>&1
-for k in DrawTimeDemo DrawTime; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; $WINE reg add "HKCU\\Software\\$k" /v idle /t REG_DWORD /d 0 /f >/dev/null 2>&1; done      # 떼면 바로 멈추는 설정으로 시작한다. 안내는 guide_e2e.sh에서 따로 확인
+for k in DrawTimeDemo DrawTime; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; $WINE reg add "HKCU\\Software\\$k" /v idle /t REG_DWORD /d 0 /f >/dev/null 2>&1; $WINE reg add "HKCU\\Software\\$k" /v theme /t REG_DWORD /d 5 /f >/dev/null 2>&1; done      # 떼면 바로 멈추는 설정으로 시작한다. 안내는 guide_e2e.sh에서 따로 확인
 run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; run "$(z $PAINT)"; sleep 6
 P=$(probe); ok "체험판이 켜지고 큰 창이 보임" 'grep -q " DrawTimeDemo" <<<"$P"'; ok "작업 표시줄용 창" 'grep -q " DrawTimeTask min" <<<"$P"'; ok "작은 시간이 맨 위" 'grep -q " DrawTimeX top" <<<"$P" && grep -q " DrawTimeMini top" <<<"$P"'; front; rect DrawTimeMini; ML=$L; MT=$T; MINI=130x26+$((L+2))+$((T+2)); front; rect DrawTimeX; ml=$ML; mt=$MT; bx=$((L+12-ml)); XB="$((R-12)) $((T+13))"; LB="$((L+12)) $((T+13))"; front
 
@@ -56,21 +56,25 @@ front; shown 400 600; clickat $((400+bx)) 614; dragto 450 614 700 614; front; re
 front; seen DrawTimeX; ok "옮긴 자리에서도 숫자는 클릭이 통과" 'grep -qE "^point (Notepad|Edit) DrawTimeX" <<<"$P"'
 big() { rect DrawTimeDemo; W=$((R-L)); H=$((B-T)); }
 run "$(z $V/Drawing_Time_Demo.exe)"; sleep 1; big; W0=$W; H0=$H; R0=$R; dragto $((L+21)) $((T+300)) $((L-79)) $((T+300)); big; ok "왼쪽 가장자리를 끌면 넓어지고 오른쪽은 제자리" '[ $W = $((W0+100)) ] && [ $R = $R0 ] && [ $H = $H0 ]'
-dragto $((L+22)) $((B-22)) $((L-300)) $((B-240)); big; import -window root $TMP/big1.png; ok "모서리를 끌면 가로로 넓은 두 칸 배치" '[ $W -gt 700 ] && [ $H -lt 420 ]'; W1=$W; H1=$H; L1=$L
-Z() { python3 -c "w,h=$W,$H;print(min(2,max(min(w/360,h/570),min(w/680,h/360))))"; }; K=$(Z); btn() { echo "$(python3 -c "print(int($R-(20+12+34*(2-$1)+17)*$K), int($T+41*$K))")"; }
+dragto $((L+22)) $((B-22)) $((L-300)) $((B-290)); big; import -window root $TMP/big1.png; ok "모서리를 끌면 가로로 넓은 두 칸 배치" '[ $W -gt 700 ] && [ $H -lt 420 ]'; W1=$W; H1=$H; L1=$L
+Z() { python3 -c "w,h=$W,$H;print(min(2,max(min(w/360,h/670),min(w/680,h/410))))"; }; K=$(Z); btn() { echo "$(python3 -c "print(int($R-(20+12+34*(2-$1)+17)*$K), int($T+41*$K))")"; }
 clickat $(btn 1); big; import -window root $TMP/max.png; ok "최대화" '[ $W = 1600 ] && [ $H -ge 900 ] && [ "$(reg DrawTimeDemo max)" = 0x1 ]'
-K=$(python3 -c "w,h=$W,$H;print(min(2,max(min(w/320,h/530),min(w/640,h/320))))"); clickat $(python3 -c "print(int($R-(34+17)*$K), int($T+21*$K))"); big; ok "이전 크기로" '[ "$W $H $L" = "$W1 $H1 $L1" ]'
+K=$(python3 -c "w,h=$W,$H;print(min(2,max(min(w/320,h/630),min(w/640,h/370))))"); clickat $(python3 -c "print(int($R-(34+17)*$K), int($T+21*$K))"); big; ok "이전 크기로" '[ "$W $H $L" = "$W1 $H1 $L1" ]'
 K=$(Z); clickat $(btn 0); ok "최소화하면 큰 창만 사라지고 작업 표시줄에 남음" '! has "DrawTimeDemo " && has DrawTimeTask'; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 1.5; big; ok "다시 부르면 같은 크기로 나옴" '[ "$W $H" = "$W1 $H1" ]'
 clickat $(btn 2); sleep .5; xdotool key Return; sleep .6; ok "닫으면 알림 영역에만 남고 계속 실행" '! has "DrawTimeDemo " && ! has DrawTimeTask && up Drawing_Time_Demo.exe'; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 1.5; big; ok "닫은 뒤에도 다시 열림" 'has "DrawTimeDemo " && has DrawTimeTask'
 kill_wine; for k in x y w h max placed miniCustom; do $WINE reg delete 'HKCU\Software\DrawTimeDemo' /v $k /f >/dev/null 2>&1; done; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; run "$(z $PAINT)"; sleep 6
 
-shot q1 240x100+1300+420; xdotool mousemove 1420 480 click 1; sleep 1; shot q2 240x100+1300+420; xdotool mousemove 1420 480 click 1; sleep 1; shot q3 240x100+1300+420; ok "명언 칸을 누를 때마다 명언이 바뀜" '! same q1 q2 && ! same q2 q3'
-echo "== Regression"
+shot q1 240x70+1300+508; xdotool mousemove 1420 560 click 1; sleep 1; shot q2 240x70+1300+508; xdotool mousemove 1420 560 click 1; sleep 1; shot q3 240x70+1300+508; ok "명언 칸을 누를 때마다 명언이 바뀜" '! same q1 q2 && ! same q2 q3'
+echo "== Regression"; front; shown $ML $MT
 xdotool mousemove 300 400 mousedown 1 mousemove 330 400; sleep .8; shot f $MINI; sleep .8; shot g $MINI; xdotool mouseup 1; ok "누른 채 가만히 있으면 멈춤" 'same f g'
-xdotool mousemove $GEAR click 1; sleep .5; xdotool key Escape; sleep .3; xdotool mousemove 300 600 click 1; sleep 9; ok "메뉴와 설정을 쓴 뒤에도 큰 창이 뒤로 감" '[ $(pos DrawTimeDemo) -gt $(pos Notepad) ]'
+xdotool mousemove $GEAR click 1; sleep .5; xdotool key Escape; sleep .3; xdotool mousemove 300 600 click 1; sleep 9; ok "메뉴와 설정을 쓴 뒤에도 그림판을 누르면 큰 창이 그 뒤로 감" '[ $(pos DrawTimeDemo) -gt $(pos Notepad) ]'
+big() { rect DrawTimeDemo; W=$((R-L)); H=$((B-T)); }
+# Wine은 겹치지 않은 창의 순서를 바꾸지 않고, 겹쳐도 화면보다 늦게 적는다(보통 창도 같음). 그림판과 겹치게 옮겨서 화면으로 확인하고 되돌린다
+run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2.5; dragto 1400 66 900 66; sleep .5; ok "부르면 그림판보다 앞이고 맨 위 창은 아님" '[ $(pos DrawTimeDemo) -lt $(pos Notepad) ] && ! has "DrawTimeDemo top"'; sleep 9; ok "9초가 지나도 저절로 뒤로 가지 않음" '[ $(pos DrawTimeDemo) -lt $(pos Notepad) ]'; import -window root $TMP/ahead.png; front; import -window root $TMP/behind.png; white() { [ "$(convert $TMP/$1.png -crop 150x300+770+250 +repage -unique-colors -format '%w %[hex:u]' info:)" = "1 FFFFFF" ]; }; ok "그림판을 누르면 큰 창이 뒤로 감(화면에서 확인)" '! white ahead && white behind'; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2.5; dragto 900 66 1400 66; front
+CK=100x22+1460+60; shot c0 $CK; sleep 1.1; shot c1 $CK; sleep 1.1; shot c2 $CK; ok "현재 시각이 1초마다 바뀜" '! same c0 c1 && ! same c1 c2'
 sleep 1; xdotool mousemove 300 600 click 1; sleep 1; seen DrawTimeX; ok "작은 시간의 숫자는 클릭이 통과하고 X만 눌림" 'grep -q "DrawTimeX top" <<<"$P" && grep -qE "^point (Notepad|Edit) DrawTimeX" <<<"$P"'
-red() { import -window root -crop 100x26+$ML+$MT +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>200 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"; }
-front; sleep 3.5; A=$(red); for w in $(xdotool search --name Notepad); do xdotool windowraise $w; done; sleep 1.6; B=$(red); ok "작은 시간이 그림판에 가려져도 다시 맨 위로 올라옴" '[ "$A" -gt 40 ] && [ "$B" -gt 40 ]'
+red() { import -window root -crop 100x26+$ML+$MT +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>180 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"; }
+front; sleep 3.5; A=$(red); for w in $(xdotool search --name Notepad); do xdotool windowraise $w; done; sleep 1.6; B=$(red); import -window root $TMP/cover.png; echo "INFO 빨간 점 $A, $B"; ok "작은 시간이 그림판에 가려져도 다시 맨 위로 올라옴" '[ "$A" -gt 40 ] && [ "$B" -gt 40 ]'
 n=$(pgrep -fc 'Drawing_Time_Demo.exe'); run "$(z $V/Drawing_Time_Demo.exe)"; sleep 2; ok "두 번 켜도 하나만 실행" '[ $(probe | grep -c " DrawTimeDemo") = 1 ]'
 kill_wine; R1=$C/users/root/AppData/Local/DrawTime/record.txt; mkdir -p "$(dirname "$R1")"; [ -s "$R1" ] || echo "2026-12-01 600" > "$R1"      # 새 시험 환경에서도 이어받을 기록과 자동 실행이 있게 한다
 $WINE reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v DrawTime /d old /f >/dev/null 2>&1

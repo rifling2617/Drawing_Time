@@ -1,6 +1,7 @@
 # 공개용 ZIP과 Release 설명을 만든다. 사용: python3 release/package.py 출력폴더 (폴더 없이 실행하면 버전만 출력)
 # 버전은 src/about.h의 APP_VERSION, 바뀐 점은 src/about.h의 개발 기록(HISTORY) 맨 위 항목에서 가져온다.
 import hashlib, os, re, subprocess, sys, zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -17,6 +18,11 @@ if tag != head: sys.exit(f"버전이 서로 다릅니다: APP_VERSION {tag}, 개
 changes = [re.sub(r"\\(.)", r"\1", s) for s in re.findall(r'L"((?:[^"\\]|\\.)*)"', body)]
 if not changes: sys.exit("개발 기록에 바뀐 점이 없습니다")
 
+# 파일 날짜는 소스의 마지막 커밋 시각. ZIP에는 시간대가 적히지 않으므로 늘 한국 시간으로 적어, 어느 PC에서 만들어도 같은 ZIP이 나오게 한다
+if "SOURCE_DATE_EPOCH" not in os.environ:      # exe에 적히는 빌드 시각도 이 값을 쓴다
+    os.environ["SOURCE_DATE_EPOCH"] = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+when = datetime.fromtimestamp(int(os.environ["SOURCE_DATE_EPOCH"]), timezone(timedelta(hours=9))).timetuple()[:6]
+
 out.mkdir(parents=True, exist_ok=True)
 subprocess.run(["sh", root / "src/build.sh", out / "build"], check=True)     # 단위 테스트가 실패하면 여기서 멈춘다
 
@@ -32,7 +38,7 @@ files = {
 target = out / f"Drawing_Time_{tag}.zip"
 with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in files.items():
-        info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))    # 같은 소스면 같은 ZIP이 나오도록 시각을 고정
+        info = zipfile.ZipInfo(name, when)
         info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
         z.writestr(info, data)
 

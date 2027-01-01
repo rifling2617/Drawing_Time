@@ -1,4 +1,5 @@
 #include "core.h"
+#include "theme.h"
 #include "quotes.h"
 #include <set>
 #include <cstdlib>
@@ -70,4 +71,13 @@ int main() {
       ok("명언 100개 이상", n >= 100); ok("한 바퀴 안에서 겹치지 않음(400일)", uniq); ok("같은 명언이 이어지지 않음", adj); ok("다시 켜도 같은 순서", stable); { bool good = true; for (int m : QUOTE_MINS) { int p = -1; for (int day = d; day < d + 400; day++) for (int s = 0; s < DAY_MIN / m; s++) { int q = quoteAt(day, s, n, m); good &= q >= 0 && q < n && q != p; p = q; } } ok("어떤 간격을 골라도 바뀔 때마다 다른 명언(400일)", good);
         std::set<int> yr; for (int day = d; day < d + 2 * n; day++) yr.insert(quoteAt(day, 0, n, DAY_MIN)); ok("하루에 하나씩이어도 모든 명언이 나옴", (int)yr.size() == n); ok("이상한 간격 값은 10분", quoteMin(0) == 10 && quoteMin(45) == 10 && quoteMin(DAY_MIN) == DAY_MIN && quoteMin(4000000000u) == 10); }
       ok("날마다 순서가 다름", same < 400 * n / 50); }
+    { double lo = 99, on = 99, gap = 99, bright = 0, brightPale = 0; bool diff = true; auto eq = [](Rgb a, Rgb b) { return a.r == b.r && a.g == b.g && a.b == b.b; };      // WCAG 2.1 AA: 보통 크기의 글자는 4.5 이상
+      for (int dark = 0; dark < 2; dark++) for (int t = 0; t < THEME_N; t++) { Palette p = palette(t, dark); for (Rgb b : { p.bg, p.fill, p.hov, p.pale }) for (Rgb a : { p.ink, p.tx, p.sub, p.accTx }) lo = std::min(lo, contrast(a, b));
+          const Rgb pairs[][2] = { { p.onAcc, p.acc }, { p.onAcc, p.accHot }, { p.ink, p.bar }, { p.ink, p.barHot }, { p.red, p.bg }, { p.red, p.fill } };
+          for (auto &q : pairs) on = std::min(on, contrast(q[0], q[1]));
+          on = std::min(on, contrast({ 255, 255, 255 }, p.tip)); gap = std::min(gap, contrast(p.edge, p.bg));
+          if (dark) { bright = std::max(bright, lumOf(p.bg)); brightPale = std::max(brightPale, lumOf(p.pale)); }
+          for (int u = 0; u < t; u++) diff &= !eq(p.acc, palette(u, dark).acc);
+          diff &= !eq(p.bg, palette(t, !dark).bg); if (!t) for (Rgb c : { p.bg, p.fill, p.pale, p.ink, p.sub, p.accTx, p.bar }) diff &= c.r == c.g && c.g == c.b; }
+      printf("INFO 가장 낮은 글자 대비 %.2f, 강조색과 막대 위 %.2f, 테두리 %.2f\n", lo, on, gap); ok("테마 8가지의 밝은 모드와 어두운 모드에서 글자 대비가 모두 4.5 이상", lo >= 4.5 && on >= 4.5); ok("어두운 모드의 바탕은 어두움", bright < .02 && brightPale < .06); ok("테마마다 색이 다르고 시스템은 흑백", diff); }
     printf("실패 %d\n", fails); return fails != 0; }

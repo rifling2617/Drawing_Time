@@ -8,7 +8,7 @@ kill_wine() { env -i HOME=/tmp/wh PATH=/usr/bin:/bin /usr/lib/wine/wineserver64 
 run() { ($WINE explorer /desktop=shell,1600x1000 "$@" >/dev/null 2>&1 &); }
 reg() { $WINE reg query 'HKCU\Software\DrawTime' /v $1 2>/dev/null | tr -d '\r' | awk '/REG_/{print $NF}'; }
 unreg() { $WINE reg delete 'HKCU\Software\DrawTime' /v $1 /f >/dev/null 2>&1; }
-pill() { import -window root -crop 130x24+1282+30 +repage "$T/p.png"; [ "$(convert "$T/p.png" -fill black +opaque '#E6F0FE' -format '%[fx:int(mean*w*h)]' info:)" -gt 300 ]; }      # 새 버전 단추의 옅은 파란 바탕
+pill() { import -window root -crop 130x24+1282+30 +repage "$T/p.png"; [ "$(convert "$T/p.png" -fill black +opaque '#D4E2FA' -format '%[fx:int(mean*w*h)]' info:)" -gt 300 ]; }      # 새 버전 단추의 옅은 파란 바탕
 printf '#!/bin/sh\necho "$1" >> %s\n' $URL > /tmp/ub/xdg-open; chmod +x /tmp/ub/xdg-open
 b() { mkdir -p $T/$1; "$HERE/build.sh" $T/$1 "-DUPDATE_HOST=L\"127.0.0.1\"" -DUPDATE_PORT=$2 -DUPDATE_FLAGS=$3 >$T/$1.log 2>&1 || cat $T/$1.log; }
 b plain 8931 0 & b tls 8932 WINHTTP_FLAG_SECURE & wait; cp $T/plain/Drawing_Time.exe $T/plain/Drawing_Time_Demo.exe
@@ -39,7 +39,7 @@ serve() { python3 $T/s.py $T & S=$!; sleep .7; }
 go() { kill_wine; echo "$1" > $T/mode; rm -f $T/req $URL; run "$(z $T/${2:-plain}/Drawing_Time${3}.exe)"; sleep ${4:-5}; }
 fails() { [ -f $T/req ] && ! pill && [ -z "$(reg updateTold)" ] && [ ! -f $URL ] && pgrep -f 'Drawing_Time.exe' >/dev/null; }
 
-kill_wine; for k in DrawTime DrawTimeDemo; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; done; for k in x y w h max placed updateTold; do unreg $k; done
+kill_wine; for k in DrawTime DrawTimeDemo; do $WINE reg add "HKCU\\Software\\$k" /v guideDone /t REG_DWORD /d 1 /f >/dev/null 2>&1; $WINE reg add "HKCU\\Software\\$k" /v theme /t REG_DWORD /d 5 /f >/dev/null 2>&1; done; for k in x y w h max placed updateTold; do unreg $k; done
 serve
 go v$NEW; import -window root $T/new.png; ok "새 버전이면 큰 창에 단추가 나옴" pill; ok "알린 버전을 기억" '[ "$(reg updateTold)" = $(printf 0x%x $NEW) ]'
 ok "켜기만 해서는 브라우저를 열지 않음" '[ ! -f $URL ]'; ok "확인은 한 번만" '[ $(grep -c ^GET $T/req) = 1 ]'
@@ -49,7 +49,7 @@ go v$NEW; ok "다시 켜도 단추는 남음" pill; unreg updateTold
 for m in v$CUR v$((CUR-1)) 404 403 429 500 503 html big empty bytes cut reset 302; do go $m; ok "답이 $m이면 조용함" fails; done
 go v$NEW tls; ok "인증서가 가짜면 믿지 않음" '! pill && [ -z "$(reg updateTold)" ] && [ ! -f $T/req ]'
 go v$NEW plain _Demo; ok "체험판은 확인하지 않음" '[ ! -f $T/req ]'
-go hang plain '' 3; ok "서버가 답하지 않아도 앱은 바로 뜨고 움직임" '[ -f $T/req ] && ! pill && import -window root -crop 60x30+1500+58 +repage $T/a.png && [ "$(convert $T/a.png -format %k info:)" -gt 3 ]'
+go hang plain '' 3; ok "서버가 답하지 않아도 앱은 바로 뜨고 움직임" '[ -f $T/req ] && ! pill && import -window root -crop 60x30+1500+84 +repage $T/a.png && [ "$(convert $T/a.png -format %k info:)" -gt 3 ]'
 kill $S; go v$NEW; ok "인터넷이 없으면 조용함" '! pill && [ -z "$(reg updateTold)" ] && pgrep -f Drawing_Time.exe >/dev/null'
 serve; sleep 58; ok "1분 뒤 연결되면 그때 알림" pill
 kill $S; unreg updateTold; kill_wine; echo "실패 $F"; echo $T; exit $F
