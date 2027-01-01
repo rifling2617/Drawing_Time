@@ -33,7 +33,8 @@ kill_wine; start $V; draw 80; sleep 11; ok "다시 켜서 그리면 이어서 �
 echo "== Fault Injection"
 start $V; draw 420 hold; B=$(today); draw 200 hold; P=$(pid); kill -9 $P; xdotool mouseup 1; sleep .5; ok "그리는 중에 강제로 끝나도 기록이 온전하고 10초 안쪽만 잃음" '[ "$(today)" -gt "$A" ] && grep -qxE "[0-9-]+ [0-9]+" "$R" && [ $(wc -l < "$R") = 1 ]'
 kill_wine; printf '2026-12-2' > "$R.tmp"; start $V; draw 40; sleep 11; ok "쓰다 만 임시 파일이 남아 있어도 정상" '[ ! -e "$R.tmp" ] && [ "$(today)" -gt "$B" ]'
-kill_wine; cp "$R" $T/r1; D=$(dirname "$R"); if mount -t tmpfs -o size=8k tmpfs "$D" 2>/dev/null; then cp $T/r1 "$R"; start $V; dd if=/dev/zero of="$D/fill" bs=1k count=99 2>/dev/null; draw 60; sleep 11; ok "디스크가 가득 차도 기존 기록이 남고 앱이 계속 돎" 'cmp -s "$R" $T/r1 && [ -n "$(pid)" ]'
+kill_wine; cp "$R" $T/r1; D=$(dirname "$R"); if mount -t tmpfs -o size=12k tmpfs "$D" 2>/dev/null; then cp $T/r1 "$R"; cp $T/r1 "$D/record_backup.txt"; start $V;      # 12k: 기록, 예비본, 임시 파일이 한 칸(4k)씩
+    dd if=/dev/zero of="$D/fill" bs=1k count=99 2>/dev/null; draw 60; sleep 11; ok "디스크가 가득 차도 기존 기록이 남고 앱이 계속 돎" 'cmp -s "$R" $T/r1 && cmp -s "$D/record_backup.txt" $T/r1 && [ -n "$(pid)" ]'
     rm "$D/fill"; sleep 11; ok "자리가 생기면 밀린 시간까지 저장" '[ "$(today)" -gt "$(awk "{print \$2}" $T/r1)" ]'; kill_wine; umount "$D"; else echo "SKIP 디스크 가득 참(mount 불가)"; fi; fi
 
 if [[ ${5:-all} =~ all|load ]]; then echo "== Load"

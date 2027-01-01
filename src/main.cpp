@@ -83,7 +83,8 @@ static int readFile(const wchar_t *name, std::string &s) {
 static Log backupLog() { std::string s; Log b; if (readFile(L"\\record_backup.txt", s) == RD_OK) b.parse(s); return b; }
 static void backup() {
     if (g_demo || g_loadFailed || g_dirty || g_log.ms.empty() || g_log.ms.size() < backupLog().ms.size()) return;
-    CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_backup.txt").c_str(), FALSE);
+    W b = g_dir + L"\\record_backup.txt", t = b + L".tmp";      // 디스크가 가득 차 복사가 끊겨도 앞의 예비본은 남게 한다
+    if (!CopyFileW((g_dir + L"\\record.txt").c_str(), t.c_str(), FALSE) || !MoveFileExW(t.c_str(), b.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(t.c_str());
 }
 static void save();
 static void load() {
