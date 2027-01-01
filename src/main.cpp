@@ -273,7 +273,7 @@ static void loadFonts() {
 struct Canvas {                          // 좌표는 96dpi 기준. 창 크기에 맞춰 확대된다
     HDC dc; HBITMAP bm; HGDIOBJ old; void *bits; Bitmap *img; Graphics *g; int w, h;
     Canvas(float lw, float lh) {
-        w = (int)ceil(lw * g_scale); h = (int)ceil(lh * g_scale);
+        w = (int)ceil(lw * g_scale - .01f); h = (int)ceil(lh * g_scale - .01f);      // 곱하고 나누며 생긴 오차로 1픽셀 커지지 않게 한다
         BITMAPINFO b{}; b.bmiHeader = { sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0 };
         dc = CreateCompatibleDC(0); bm = CreateDIBSection(dc, &b, DIB_RGB_COLORS, &bits, 0, 0); old = SelectObject(dc, bm);
         img = new Bitmap(w, h, w * 4, PixelFormat32bppPARGB, (BYTE *)bits); g = new Graphics(img);

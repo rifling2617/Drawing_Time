@@ -14,7 +14,7 @@ click() { at $1 $2; xdotool click 1; sleep .4; }
 shot() { import -window root -crop 480x640+$X+$Y +repage $T/$1.png; }
 blue() { [ "$(convert $T/$1.png -crop 1x1+$2+$3 -format '%[hex:u]' info: | cut -c1-6)" = "$4" ]; }       # 버튼 색으로 [다음]인지 확인
 NEXT="300 580"; x86_64-w64-mingw32-gcc -o $T/probe.exe "$HERE/probe.c"; kill_wine
-for k in DrawTimeDemo DrawTime; do $WINE reg delete "HKCU\\Software\\$k" /f >/dev/null 2>&1; done; $WINE reg delete 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v DrawTime /f >/dev/null 2>&1
+for k in DrawTimeDemo DrawTime; do $WINE reg delete "HKCU\\Software\\$k" /f >/dev/null 2>&1; done; $WINE reg delete 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v DrawTime /f >/dev/null 2>&1; for k in DrawTimeDemo DrawTime; do $WINE reg add "HKCU\\Software\\$k" /v theme /t REG_DWORD /d 5 /f >/dev/null 2>&1; done
 
 echo "== 체험판에서 끝까지"
 run "$(z $V/Drawing_Time_Demo.exe)"; sleep 4; ok "처음 켜면 안내가 뜸" where; shot 0

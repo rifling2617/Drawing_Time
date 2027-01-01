@@ -193,7 +193,7 @@ static void drawGuide(Graphics &g) {
         }
         help = !ok;
     } else if (g_gStep == ST_STREAM) {
-        text(g, L"작은 시간 창이 떠요", g_bold, 24, GP, y, INK); y = para(g, L"그림을 그리는 동안 화면 맨 위에 이런 창이 떠요. 오늘 그림 그린 시간이에요. 그림 그리는 데 방해되지 않게 클릭이 그대로 통과해요. 자물쇠를 누르면 원하는 곳으로 끌어 옮길 수 있고, 다시 누르면 고정돼요.", y + 46) + 14;
+        text(g, L"작은 시간 창이 떠요", g_bold, 24, GP, y, INK); y = para(g, L"그림을 그리는 동안 화면 맨 위에 이런 창이 떠요. 오늘 그림 그린 시간이에요. 클릭은 창을 통과해서 그림 그리기를 방해하지 않아요. 자물쇠를 누르면 끌어 옮길 수 있고, 다시 누르면 고정돼요.", y + 46) + 14;
         box(g, GP, y, GW - 2 * GP, 74, 16, OFF); { float w = miniW(g, 4354000); GraphicsState st = g.Save(); g.TranslateTransform((GW - w) / 2, y + 20); bool c = g_track.counting; g_track.counting = true; drawMini(g, 4354000, w); g_track.counting = c; g.TranslateTransform(w + 1 - BW - 2, 1); drawButtons(g); g.Restore(st); } y += 98;
         y = gToggle(g, y, L"그릴 때 작은 시간 표시", L"창 오른쪽의 X를 눌러도 꺼져요. 꺼도 시간은 계속 재요.", G_MINI, g_miniPos < 5);
         gToggle(g, y, L"방송 화면에서 숨기기", canHide() ? L"방송을 하신다면 켜 주세요. 내 화면에는 보이고 OBS 같은 방송 화면에는 나오지 않게 해요. 방송 전에 OBS 미리보기로 꼭 한 번 확인해 주세요." : L"이 Windows 버전에서는 쓸 수 없어요. 방송할 때는 위의 작은 시간 표시를 꺼 주세요.", G_CAPTURE, getNum(L"hideCapture", 0) != 0);
