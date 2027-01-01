@@ -109,8 +109,7 @@ foreach ($m in $try) { Get-ChildItem $e -Filter *.dll | Remove-Item -Force; Copy
 ok "실행 파일 옆의 가짜 DLL을 하나도 불러오지 않음 [$($hit -join ', ')]" (-not $hit)
 
 '== 다른 계정, Defender'
-fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = 'aA1!' + [Guid]::NewGuid().ToString('N').Substring(0, 9)      # 14자를 넘으면 net user가 되묻는다
-; net user dtother $pw /add | Out-Null; $open = "$env:PUBLIC\dt.txt"; 'x' | Set-Content $open
+fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = 'aA1!' + [Guid]::NewGuid().ToString('N').Substring(0, 9); <# 14자를 넘으면 net user가 되묻는다 #> net user dtother $pw /add | Out-Null; $open = "$env:PUBLIC\dt.txt"; 'x' | Set-Content $open
 $a = [U]::As('dtother', $pw, $open, $false); $b = [U]::As('dtother', $pw, $R, $false); $c = [U]::As('dtother', $pw, $R, $true); ok "다른 Windows 계정은 기록을 읽지도 고치지도 못함(공용 파일 읽기 $a, 기록 읽기 $b, 쓰기 $c)" ($a -eq '됨' -and $b -eq '거부' -and $c -eq '거부' -and (Get-Content $R -Raw).Trim() -eq '2026-12-01 1'); net user dtother /delete | Out-Null
 $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction Ignore | Select-Object -First 1; $st = Get-MpComputerStatus -ErrorAction Ignore; "  INFO Defender $($st.AMEngineVersion) 정의 $($st.AntivirusSignatureVersion) 서비스 $($st.AMServiceEnabled)"
 Get-MpPreference | Select-Object -Expand ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Ignore }      # 시험용 PC는 드라이브 전체가 검사에서 빠져 있다
