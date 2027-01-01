@@ -2,8 +2,8 @@
 # 새로 빌드한 앱(out/new)과 공개된 v15, v16을 쓴다. 기록과 설정을 지우고 시작하므로 쓰던 PC가 아니라 시험용 Windows에서만 돌릴 것
 param([string]$Out, [ValidateSet('app', 'data', 'security')][string]$Part)
 if (-not $env:GITHUB_ACTIONS) { throw '시험용 Windows에서만 실행하세요. 이 시험은 앱의 기록과 설정을 지웁니다.' }
-$ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $script:F = 0
-function ok($t, $v) { if ($v) { "PASS $t" } else { "FAIL $t"; $script:F++ } }
+$ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $script:Fails = 0
+function ok($t, $v) { if ($v) { "PASS $t" } else { "FAIL $t"; $script:Fails++ } }
 Add-Type @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
 public static class U {
@@ -26,6 +26,8 @@ public static class U {
   public static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); keybd_event(k, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(120); }
   public static void Drag(int x, int y, int ms) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, IntPtr.Zero); var t = Environment.TickCount64; int i = 0; while (Environment.TickCount64 - t < ms) { mouse_event(1, i % 80 < 40 ? 3 : -3, i % 20 < 10 ? 2 : -2, 0, IntPtr.Zero); i++; System.Threading.Thread.Sleep(8); } mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(30); mouse_event(4, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(400); }
+  [DllImport("advapi32", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool LogonUser(string u, string d, string p, int t, int v, out IntPtr h);
+  public static string As(string user, string pw, string file, bool write) { IntPtr h; if (!LogonUser(user, ".", pw, 3, 0, out h)) return "로그인 실패 " + Marshal.GetLastWin32Error(); using (var s = new Microsoft.Win32.SafeHandles.SafeAccessTokenHandle(h)) return System.Security.Principal.WindowsIdentity.RunImpersonated(s, () => { try { if (write) System.IO.File.AppendAllText(file, "x"); else System.IO.File.ReadAllText(file); return "됨"; } catch (UnauthorizedAccessException) { return "거부"; } catch (Exception e) { return e.GetType().Name; } }); }
   public static void Flood(int n) { for (int i = 0; i < n; i++) mouse_event(1, i % 2 == 0 ? 1 : -1, 0, 0, IntPtr.Zero); }
 }
 '@
@@ -105,15 +107,15 @@ foreach ($m in $try) { Get-ChildItem $e -Filter *.dll | Remove-Item -Force; Copy
 ok "실행 파일 옆의 가짜 DLL을 하나도 불러오지 않음 [$($hit -join ', ')]" (-not $hit)
 
 '== 다른 계정, Defender'
-fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = [Guid]::NewGuid().ToString('N') + 'aA1!'; net user dtother $pw /add | Out-Null; $cr = [PSCredential]::new('dtother', (ConvertTo-SecureString $pw -AsPlainText -Force))
-$j = Start-Process cmd "/c type `"$R`" >nul 2>nul && exit 7 || exit 3" -Credential $cr -WorkingDirectory C:\ -PassThru -Wait -ErrorAction Ignore; $code = $j.ExitCode; ok "다른 Windows 계정은 기록을 읽지 못함(코드 $code)" ($code -eq 3)
-$j = Start-Process cmd "/c echo x>>`"$R`" && exit 7 || exit 3" -Credential $cr -WorkingDirectory C:\ -PassThru -Wait -ErrorAction Ignore; ok "다른 Windows 계정은 기록을 고치지 못함(코드 $($j.ExitCode))" ($j.ExitCode -eq 3 -and (Get-Content $R -Raw).Trim() -eq '2026-12-01 1'); net user dtother /delete | Out-Null
+fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = [Guid]::NewGuid().ToString('N') + 'aA1!'; net user dtother $pw /add | Out-Null; $open = "$env:PUBLIC\dt.txt"; 'x' | Set-Content $open
+$a = [U]::As('dtother', $pw, $open, $false); $b = [U]::As('dtother', $pw, $R, $false); $c = [U]::As('dtother', $pw, $R, $true); ok "다른 Windows 계정은 기록을 읽지도 고치지도 못함(공용 파일 읽기 $a, 기록 읽기 $b, 쓰기 $c)" ($a -eq '됨' -and $b -eq '거부' -and $c -eq '거부' -and (Get-Content $R -Raw).Trim() -eq '2026-12-01 1'); net user dtother /delete | Out-Null
 $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction Ignore | Select-Object -First 1; $st = Get-MpComputerStatus -ErrorAction Ignore; "  INFO Defender $($st.AMEngineVersion) 정의 $($st.AntivirusSignatureVersion) 서비스 $($st.AMServiceEnabled)"
-if ($mp) { foreach ($f in "$N\Drawing_Time.exe", "$Out\v16.zip") { $o = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1; "  INFO Defender $(Split-Path $f -Leaf): 코드 $LASTEXITCODE, $($o | Select-Object -Last 1)" } }
+Get-MpPreference | Select-Object -Expand ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Ignore }      # 시험용 PC는 드라이브 전체가 검사에서 빠져 있다
+if ($mp) { foreach ($f in (Resolve-Path "$N\Drawing_Time.exe").Path, (Resolve-Path "$Out\v16.zip").Path, (Resolve-Path "$T\v16\Drawing_Time.exe").Path) { $o = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1; "  INFO Defender $(Split-Path $f -Leaf): 코드 $LASTEXITCODE, $($o | Select-Object -Last 1)" } }
 
 '== Performance'
 fresh; $s = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$N\Drawing_Time.exe" -PassThru; while ([U]::Find('DrawTime', $p.Id) -eq 0 -or -not [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id))) { Start-Sleep -Milliseconds 5; if ($s.ElapsedMilliseconds -gt 20000) { break } }; "  INFO 켜는 시간 $($s.ElapsedMilliseconds)ms"; Start-Sleep 12
 $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $g0 = [U]::GetGuiResources($p.Handle, 0); Start-Sleep 20; $p.Refresh(); $cpu = ($p.TotalProcessorTime.TotalMilliseconds - $c0) / 200; "  INFO 쉬는 중 CPU $([Math]::Round($cpu, 2))%(코어 1개 기준), 메모리 $([Math]::Round($p.PrivateMemorySize64 / 1MB, 1))MB, GDI $g0"; ok '쉬는 중 CPU 3% 미만' ($cpu -lt 3)
 reg_ input 1; stopAll; $p = app $N 3000; front; $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Drag($cx, $cy, 10000); $p.Refresh(); "  INFO 그리는 중 CPU $([Math]::Round(($p.TotalProcessorTime.TotalMilliseconds - $c0) / $s.ElapsedMilliseconds * 100, 2))%"; ok 'GDI 객체가 늘어나지 않음' ([U]::GetGuiResources($p.Handle, 0) -lt 200)
 }
-stopAll; Stop-Process -Name mspaint -Force -ErrorAction Ignore; "실패 $script:F"; exit $script:F
+stopAll; Stop-Process -Name mspaint -Force -ErrorAction Ignore; "실패 $script:Fails"; exit $script:Fails

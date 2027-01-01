@@ -794,6 +794,8 @@ static bool single() {
     return false;
 }
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
+    // Windows의 DLL이 나중에 부르는 DLL(인터넷 연결 때의 ncrypt.dll 등)도 시스템 폴더에서만 찾게 한다. 없으면 실행 파일 옆의 가짜가 먼저 실행된다
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     g_inst = hi; W me = exePath(); me = lower(me.substr(me.find_last_of(L'\\') + 1)); g_demo = me.find(L"demo") != W::npos || wcsstr(cmd, L"--demo");
     if (!single()) return 0;
     HDC dc = GetDC(0); g_scale = GetDeviceCaps(dc, LOGPIXELSX) / 96.f; ReleaseDC(0, dc);
