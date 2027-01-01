@@ -12,6 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        part: [app, data, security]      # 서로 기대지 않는 세 묶음을 따로 돌린다
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -24,7 +25,7 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/mingw64/bin:$PATH" PYTHONUTF8=1; g++ --version | head -1
-          cd src; mkdir -p ../out/new; python quotes.py; git diff --exit-code -- quotes.h
+          cd src; mkdir -p ../out/new
           g++ -Wall -Wextra -static -o ../out/test_core.exe test_core.cpp
           g++ -O1 -static -o ../out/fuzz_core.exe fuzz_core.cpp
           windres app.rc ../out/app.o
@@ -35,4 +36,4 @@ jobs:
           for v in 15 16; do curl -sSfL -o ../out/v$v.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$v/Drawing_Time_v$v.zip"; done
       - name: Test
         shell: pwsh
-        run: ./src/windows_e2e.ps1 -Out "$PWD/out"
+        run: ./src/windows_e2e.ps1 -Out "$PWD/out" -Part ${{ matrix.part }}

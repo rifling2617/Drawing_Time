@@ -1,6 +1,6 @@
-# 실제 Windows에서 하는 시험. 사용: windows_e2e.ps1 -Out [빌드 폴더]
+# 실제 Windows에서 하는 시험. 사용: windows_e2e.ps1 -Out [빌드 폴더] -Part [app|data|security]
 # 새로 빌드한 앱(out/new)과 공개된 v15, v16을 쓴다. 기록과 설정을 지우고 시작하므로 쓰던 PC가 아니라 시험용 Windows에서만 돌릴 것
-param([string]$Out)
+param([string]$Out, [ValidateSet('app', 'data', 'security')][string]$Part)
 if (-not $env:GITHUB_ACTIONS) { throw '시험용 Windows에서만 실행하세요. 이 시험은 앱의 기록과 설정을 지웁니다.' }
 $ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $script:F = 0
 function ok($t, $v) { if ($v) { "PASS $t" } else { "FAIL $t"; $script:F++ } }
@@ -38,6 +38,7 @@ function sec { $d = (Get-Date).ToString('yyyy-MM-dd'); $l = Get-Content $R -Erro
 $N = "$Out\new"; foreach ($v in 15, 16) { Expand-Archive "$Out\v$v.zip" "$T\v$v" -Force }
 "INFO $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
 
+if ($Part -eq 'app') {
 '== Unit, Fuzz'
 & "$Out\test_core.exe" | Select-String 'FAIL|실패'; ok 'Unit Test 전체' ($LASTEXITCODE -eq 0)
 & "$Out\fuzz_core.exe"; ok 'Fuzz Test' ($LASTEXITCODE -eq 0)
@@ -47,7 +48,8 @@ Push-Location $T; $p = Start-Process "$Out\test_app.exe" -PassThru; $null = $p.H
 '== Smoke, E2E'; fresh
 $p = app $N; $w = [U]::Find('DrawTime', $p.Id); ok '켜지고 큰 창이 보임' ($w -ne 0 -and [U]::IsWindowVisible($w)); [U]::All($p.Id) | ForEach-Object { "  INFO $_" }; ok '응답함' ([U]::Alive($w))
 ok 'exe 속성의 버전이 앱 버전과 같음' ((Select-String -Path "$PSScriptRoot\about.h" 'APP_VERSION L"v(\d+)"').Matches[0].Groups[1].Value -eq ((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion -replace '^.*\.', '')); "  INFO 파일 버전 $((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion)"
-stopAll; reg_ input 1; reg_ idle 0; $p = app $N; $paint = Get-Command mspaint -ErrorAction Ignore
+}
+'== 그림 프로그램 준비'; fresh; reg_ input 1; reg_ idle 0; $p = app $N; $paint = Get-Command mspaint -ErrorAction Ignore
 $canvas = $null
 if ($paint) { Start-Process mspaint; Start-Sleep 6; $c = Get-Process mspaint -ErrorAction Ignore | Select-Object -First 1; if ($c) { $canvas = $c.MainWindowHandle } }
 if (-not $canvas) { '  INFO 그림판이 없는 Windows라 이름이 mspaint.exe인 시험용 창을 씀'
@@ -57,6 +59,8 @@ Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form;
     $canvas = [IntPtr]::Zero; foreach ($i in 1..10) { $c.Refresh(); if ($c.MainWindowHandle -ne 0) { $canvas = $c.MainWindowHandle; break }; Start-Sleep 1 } }
 function front { [U]::Key(0x12); [void][U]::SetForegroundWindow($canvas); Start-Sleep -Milliseconds 700 }
 front; $q = [U]::Rect($canvas); $cx = [int](($q[0] + $q[2]) / 2); $cy = [int](($q[1] + $q[3]) / 2); "  INFO 캔버스 $($q -join ',') 앞 창 $([U]::Cls([U]::GetForegroundWindow()))"
+if ($Part -eq 'app') {
+'== E2E'
 $a = sec; [U]::Drag($cx, $cy, 4000); Start-Sleep 11; $b = sec; ok "그림 프로그램에서 4초 그으면 3~5초 저장됨($a > $b)" ($b - $a -ge 3 -and $b - $a -le 5)
 $m = [U]::Find('DrawTimeMini', $p.Id); ok '그리는 동안 작은 시간이 뜸' ([U]::IsWindowVisible($m))
 ok '레지스트리 자동 실행을 저절로 등록하지 않음' (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' DrawTime -ErrorAction Ignore))
@@ -66,7 +70,9 @@ $dt = (Get-Date).ToString('yyyy-MM-dd'); 1..8 | ForEach-Object { Start-Process "
 $a = sec; front; [U]::SetCursorPos($cx, $cy) | Out-Null; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Flood(60000); "  INFO 마우스 신호 6만 개 $($s.ElapsedMilliseconds)ms"; Start-Sleep 3; $p = Get-Process Drawing_Time; $w = [U]::Find('DrawTime', $p.Id); ok '신호를 연타해도 멈추지 않음' ([U]::Alive($w)); Start-Sleep 9; ok '누르지 않은 움직임은 세지 않음' ((sec) -eq $a)
 $rnd = [Random]::new(7); $hs = [U]::Wnds($p.Id); foreach ($i in 1..4000) { $msg = (0x8001, 0x8002, 0x8003, 0x0200, 0x0201, 0x0202, 0x001A, 0x007E, 0x0100, 0x0215)[$rnd.Next(10)]; if ($msg -eq 0x8001) { $l = $rnd.Next(0x300, 0x400); if ($l -in 0x0405, 0x0205) { continue } } else { $l = $rnd.Next() }; if ($msg -in 0x0202, 0x0201) { $l = 0x7000700 }; [void][U]::PostMessage($hs[$rnd.Next($hs.Count)], $msg, [IntPtr]$rnd.Next(), [IntPtr]$l) }
 Start-Sleep 5; $p.Refresh(); ok '밖에서 이상한 창 메시지 4천 개를 보내도 살아 있음' (-not $p.HasExited -and [U]::Alive($w)); Get-Process msedge, chrome -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+}
 
+if ($Part -eq 'data') {
 '== Fault Injection, Concurrency, Recovery'
 fresh; reg_ input 1; reg_ idle 0; "2024-02-29 3600`n2026-12-01 7200`n" | Set-Content -NoNewline $R; $bad = 0
 foreach ($i in 1..12) { $p = app $N 1500; front; [U]::Drag($cx, $cy, 400 + $i * 90); Stop-Process $p -Force; Start-Sleep -Milliseconds 300; $x = Get-Content $R; if ($x[0] -ne '2024-02-29 3600' -or $x[1] -ne '2026-12-01 7200' -or ($x | Where-Object { $_ -notmatch '^\d{4}-\d\d-\d\d \d+$' })) { $bad++ } }; ok '그리는 중에 12번 강제로 꺼도 기록이 온전함' ($bad -eq 0)
@@ -83,7 +89,9 @@ foreach ($v in 15, 16) { fresh; reg_ input 1; reg_ quoteMin 30; reg_ idle 3; Set
 fresh; $p = app "$T\v15" 9000; $u = (Get-ItemProperty $K).updateTold; "  INFO v15가 알린 버전: $u"; if ($u) { ok 'v15가 실제 GitHub에서 새 버전을 알아봄' ($u -ge 16) } else { '  SKIP 공용 IP 한도 때문에 답을 못 받았을 수 있음' }
 fresh; $p = app $N 9000; ok '지금 버전에서는 알리지 않음' (-not (Get-ItemProperty $K).updateTold); ok 'TCP, UDP로 듣는 포트가 없음' (-not (Get-NetTCPConnection -OwningProcess $p.Id -State Listen -ErrorAction Ignore) -and -not (Get-NetUDPEndpoint -OwningProcess $p.Id -ErrorAction Ignore))
 New-NetFirewallRule -DisplayName dt -Direction Outbound -Program "$N\Drawing_Time.exe" -Action Block | Out-Null; fresh; reg_ input 1; reg_ idle 0; $p = app $N; front; [U]::Drag($cx, $cy, 2500); Start-Sleep 11; ok '인터넷이 막혀도 재고 저장함' ((sec) -ge 2); Remove-NetFirewallRule -DisplayName dt
+}
 
+if ($Part -eq 'security') {
 '== DLL 끼워 넣기 (모의 공격)'
 fresh; $p = app $N 5000; $mods = Get-Process -Id $p.Id | Select-Object -Expand Modules | ForEach-Object ModuleName; stopAll
 $known = (Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs').Property | ForEach-Object { (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs').$_ }
@@ -106,4 +114,5 @@ if ($mp) { foreach ($f in "$N\Drawing_Time.exe", "$Out\v16.zip") { $o = & $mp -S
 fresh; $s = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$N\Drawing_Time.exe" -PassThru; while ([U]::Find('DrawTime', $p.Id) -eq 0 -or -not [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id))) { Start-Sleep -Milliseconds 5; if ($s.ElapsedMilliseconds -gt 20000) { break } }; "  INFO 켜는 시간 $($s.ElapsedMilliseconds)ms"; Start-Sleep 12
 $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $g0 = [U]::GetGuiResources($p.Handle, 0); Start-Sleep 20; $p.Refresh(); $cpu = ($p.TotalProcessorTime.TotalMilliseconds - $c0) / 200; "  INFO 쉬는 중 CPU $([Math]::Round($cpu, 2))%(코어 1개 기준), 메모리 $([Math]::Round($p.PrivateMemorySize64 / 1MB, 1))MB, GDI $g0"; ok '쉬는 중 CPU 3% 미만' ($cpu -lt 3)
 reg_ input 1; stopAll; $p = app $N 3000; front; $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Drag($cx, $cy, 10000); $p.Refresh(); "  INFO 그리는 중 CPU $([Math]::Round(($p.TotalProcessorTime.TotalMilliseconds - $c0) / $s.ElapsedMilliseconds * 100, 2))%"; ok 'GDI 객체가 늘어나지 않음' ([U]::GetGuiResources($p.Handle, 0) -lt 200)
+}
 stopAll; Stop-Process -Name mspaint -Force -ErrorAction Ignore; "실패 $script:F"; exit $script:F
