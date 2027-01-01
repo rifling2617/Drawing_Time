@@ -18,7 +18,7 @@ front() { xdotool mousemove 300 600 click 1; sleep 1.8; }         # probe가 앞
 # 작은 창의 빨간 숫자가 $1 $2 자리에 화면에 보일 때까지 기다린다(그림 프로그램이 앞이 아니면 숨는 것이 정상이라서)
 shown() { for i in 1 2 3 4 5 6 7 8; do n=$(import -window root -crop 100x26+$1+$2 +repage -depth 8 rgb:- | python3 -c "import sys;d=sys.stdin.buffer.read();print(sum(d[i]>180 and d[i+1]<80 and d[i+2]<80 for i in range(0,len(d)-2,3)))"); [ "$n" -gt 40 ] && return 0; front; done; echo "INFO 작은 창이 안 보임 $1 $2"; return 1; }
 clickat() { xdotool mousemove $1 $2; sleep .15; xdotool click 1; sleep .4; }
-dragto() { xdotool mousemove $1 $2 mousedown 1; for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $(($1+($3-$1)*i/8)) $(($2+($4-$2)*i/8)); sleep .15; done; sleep .3; xdotool mousemove $3 $4; sleep .2; xdotool mouseup 1; sleep .5; }      # 빠르게 끌면 Wine이 커서 좌표를 지나치게 알려줄 때가 있어 천천히 끈다
+dragto() { xdotool mousemove $1 $2 mousedown 1; for i in $(seq 40); do xdotool mousemove $(($1+($3-$1)*i/40)) $(($2+($4-$2)*i/40)); sleep .06; done; sleep .3; xdotool mousemove $3 $4; sleep .2; xdotool mouseup 1; sleep .5; }      # 빠르게 끌면 Wine이 커서 좌표를 지나치게 알려줄 때가 있어 천천히 끈다
 reg() { $WINE reg query "HKCU\\Software\\$1" /v $2 2>/dev/null | tr -d '\r' | awk '/REG_/{print $NF}'; }
 draw() { xdotool mousemove 200 300 mousedown 1; for i in $(seq ${1:-10}); do xdotool mousemove $((200+i*10)) $((300+i*5)); sleep .03; done; xdotool mouseup 1; }
 up() { ps -eo args | grep -q "^Z:.*$1"; }
