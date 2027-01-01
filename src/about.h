@@ -1,7 +1,7 @@
 // 설정 창의 "앱 정보"와 "개발 기록". 실제로 있었던 변경만 적는다. 최신 버전이 위. 날짜는 적지 않는다.
 #pragma once
 #include "dev.h"
-#define APP_VERSION L"v16"
+#define APP_VERSION L"v17"
 struct Entry { const wchar_t *head, *side; std::vector<const wchar_t *> lines; };
 
 static const std::vector<Entry> ABOUT = {
@@ -36,6 +36,13 @@ static const std::vector<Entry> ABOUT = {
 };
 
 static const std::vector<Entry> HISTORY = {
+    { L"v17", L"", {
+        L"기록의 예비본을 하나 더 두고, 기록 파일이 손상되면 읽지 못한 날짜를 예비본에서 되살림",
+        L"형식이 어긋난 기록 줄(없는 날짜, 두 줄이 붙은 것)을 다른 날의 시간으로 잘못 읽던 문제를 고침",
+        L"저장이 15초 넘게 안 되면 큰 창에 \"저장 안 됨\"이라고 알림",
+        L"직접 추가한 그림 프로그램이 아주 많아지면 목록이 지워지던 문제를 고침",
+        L"흐려서 읽기 어렵던 글자와 파란색을 더 진하게 함",
+        L"exe 파일 속성에 적힌 버전이 실제 버전과 다르던 것을 고침" } },
     { L"v16", L"", {
         L"펜을 뗀 뒤 타이머가 계속 가는 시간(바로 멈춤, 3초, 10초, 30초)의 설명을 알기 쉽게 고치고, 설정에 i 아이콘을 붙임. 마우스를 올리면 자세한 설명이 나옴",
         L"명언이 바뀌는 시간을 고를 수 있음: 10분(기본), 30분, 1시간, 하루",

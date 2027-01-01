@@ -113,7 +113,7 @@ static float check(Graphics &g, bool on, const W &s, float y) {
     PointF v[3] = { PointF(GP + 7, y + 12.5f), PointF(GP + 10.8f, y + 16.2f), PointF(GP + 17, y + 8.5f) }; g.DrawLines(&p, v, 3); return max(para(g, s, y + 1, 0, 15, on ? INK : SUB, GP + 36, GW - 2 * GP - 36), y + 26) + 8;
 }
 static void button(Graphics &g, float x, float y, float w, float h, const W &s, int id, int kind) {      // kind 0 회색, 1 파랑, 2 못 누름
-    bool hot = g_gHot == id; box(g, x, y, w, h, 14, kind == 1 ? hot ? Color(255, 27, 100, 218) : BLUE : hot && !kind ? Color(255, 229, 232, 235) : LINE);
+    bool hot = g_gHot == id; box(g, x, y, w, h, 14, kind == 1 ? hot ? Color(255, 18, 76, 176) : BLUE : hot && !kind ? Color(255, 229, 232, 235) : LINE);
     text(g, s, g_bold, 15, x + w / 2, y + (h - 21) / 2, kind == 1 ? Color(255, 255, 255, 255) : kind ? Color(255, 176, 184, 193) : Color(255, 78, 89, 104), 1); if (kind < 2) g_gSpots.push_back({ RectF(x, y, w, h), id });
 }
 static float gToggle(Graphics &g, float y, const W &t, const W &d, int id, bool on) {

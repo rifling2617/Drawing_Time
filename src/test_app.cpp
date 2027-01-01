@@ -8,7 +8,7 @@ static int fails; static FILE *out;
 static void ok(const char *t, bool v) { fprintf(out, "%s %s\n", v ? "PASS" : "FAIL", t); fails += !v; }
 static void put(const W &name, const std::string &s) { HANDLE f = CreateFileW((g_dir + name).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0); DWORD n; WriteFile(f, s.data(), (DWORD)s.size(), &n, 0); CloseHandle(f); }
 static std::string get(const W &name) { HANDLE f = CreateFileW((g_dir + name).c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0); if (f == INVALID_HANDLE_VALUE) return "없음"; std::string s(GetFileSize(f, 0), 0); DWORD n = 0; ReadFile(f, &s[0], (DWORD)s.size(), &n, 0); CloseHandle(f); return s; }
-static void fresh() { DeleteFileW((g_dir + L"\\record.txt").c_str()); DeleteFileW((g_dir + L"\\record_damaged.txt").c_str()); g_log.ms.clear(); g_track = Tracker(); g_dirty = g_loadFailed = false; }
+static void fresh() { DeleteFileW((g_dir + L"\\record.txt").c_str()); DeleteFileW((g_dir + L"\\record_damaged.txt").c_str()); DeleteFileW((g_dir + L"\\record_backup.txt").c_str()); g_saveFail = -1; g_log.ms.clear(); g_track = Tracker(); g_dirty = g_loadFailed = false; }
 static i64 stroke(Dev &d, int ms, BYTE status) {        // 보고를 5ms마다 보낸다
     BYTE r[64] = { 0xDC, 0x1E }; i64 a = g_log.day(g_day), t = now(); for (int i = 0; now() - t < ms; i++) { r[3] = status; r[4] = (BYTE)(i * 37); r[7] = (BYTE)(i * 11); onHid(d, r, sizeof r); Sleep(5); }
     r[3] = 0x40; onHid(d, r, sizeof r); return g_log.day(g_day) - a;
@@ -49,13 +49,23 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     fresh(); std::string bad("2026-12-01 100\n\0\0\0\0%n%n\xff\n", 24); put(L"\\record.txt", bad); load(); g_dirty = true; save(); ok("손상된 기록은 원본을 남김", g_log.day(dayOf(2026, 12, 1)) == 100000 && get(L"\\record_damaged.txt") == bad);
     fresh(); put(L"\\record.txt", std::string(5 << 20, 'x')); load(); g_log.ms[g_day] = 1000; g_dirty = true; save(); ok("비정상적으로 큰 기록은 읽지도 덮어쓰지도 않음", g_loadFailed && get(L"\\record.txt").size() == 5u << 20);
     fresh(); { put(L"\\record.txt", "2026-12-01 100\n"); HANDLE h = CreateFileW((g_dir + L"\\record.txt").c_str(), GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0); load(); bool lf = g_loadFailed; CloseHandle(h); g_log.ms[g_day] = 1000; g_dirty = true; save(); ok("잠겨서 못 읽은 기록을 덮어쓰지 않음", lf && get(L"\\record.txt") == "2026-12-01 100\n"); }
-    fresh(); W keep = g_dir; g_dir += L"\\nofolder"; g_dirty = true; save(); ok("저장 실패 시 다음에 다시 시도", g_dirty); g_dir = keep; fresh();
+    fresh(); W keep = g_dir; g_dir += L"\\nofolder"; g_dirty = true; save(); ok("저장 실패 시 다음에 다시 시도", g_dirty); bool early = saveBad(); g_saveFail -= 16000; save(); ok("저장이 15초 넘게 안 되면 화면에 알림", !early && saveBad()); g_dir = keep; save(); ok("다시 저장되면 알림이 사라짐", !saveBad() && !g_dirty); fresh();
+    // ---- 예비본으로 복원 ----
+    { const char *good = "2026-12-01 100\n2026-12-02 200\n2026-12-03 300\n"; put(L"\\record.txt", good); load(); ok("켤 때 정상 기록의 예비본을 만듦", get(L"\\record_backup.txt") == good);
+      for (auto &b : { std::string(), std::string(64, '\0'), std::string("2026-12-01 100\n2026-12-0"), std::string("\xff\xfe쓰레기\n") }) { put(L"\\record.txt", b); g_log.ms.clear(); g_dirty = false; load(); save(); ok("손상된 기록을 예비본에서 되살림(비었음, 0으로 채움, 잘림, 쓰레기)", get(L"\\record.txt") == good && get(L"\\record_damaged.txt") == b && get(L"\\record_backup.txt") == good); }
+      put(L"\\record.txt", "2026-12-01 150\n2026-12-02 2\xff\n"); g_log.ms.clear(); g_dirty = false; load(); ok("읽힌 날은 그대로 두고 못 읽은 날만 채움", g_log.day(dayOf(2026, 12, 1)) == 150000 && g_log.day(dayOf(2026, 12, 2)) == 200000 && g_log.day(dayOf(2026, 12, 3)) == 300000);
+      put(L"\\record.txt", "2026-12-09 9\n"); g_log.ms.clear(); g_dirty = false; load(); ok("기록이 갑자기 짧아지면 예비본을 덮지 않음", get(L"\\record_backup.txt") == good && g_log.ms.size() == 1);
+      DeleteFileW((g_dir + L"\\record.txt").c_str()); g_log.ms.clear(); g_dirty = false; load(); ok("직접 지운 기록은 저절로 되살리지 않음", g_log.ms.empty() && !g_loadFailed); CopyFileW((g_dir + L"\\record_backup.txt").c_str(), (g_dir + L"\\record.txt").c_str(), FALSE); load(); ok("예비본을 record.txt로 복사하면 전부 돌아옴", g_log.ms.size() == 3 && g_log.week(dayOf(2026, 12, 2)) == 600000); fresh(); }
     // ---- 설정과 화면 ----
     g_demo = true;
     setMini(3); setMini(5); setAct(S_MINI); ok("작은 시간을 다시 켜면 쓰던 위치", g_miniPos == 3 && getNum(L"mini", 9) == 3); setMini(0);
     setStr(L"apps", L"my paint.exe|b.exe"); ok("추가한 프로그램 판정", isApp(L"my paint.exe") && isApp(L"b.exe") && !isApp(L"paint.exe") && !isApp(L"notepad.exe")); setAct(S_CLEARAPPS); ok("추가한 프로그램 지우기", getStr(L"apps").empty() && !isApp(L"b.exe"));
+    { for (int i = 0; i < 300; i++) { g_other = L"my long paint program " + std::to_wstring(i) + L".exe"; addApp(); } bool all = true; for (int i = 0; i < 300; i++) all &= isApp(L"my long paint program " + std::to_wstring(i) + L".exe"); ok("프로그램을 300개 추가해도 앞의 것이 지워지지 않음", all); setAct(S_CLEARAPPS); }
     setNum(L"miniLast", 4000000000u); setMini(5); setNum(L"miniLast", 4000000000u); setAct(S_MINI); ok("잘못된 설정값도 범위 안", g_miniPos >= 0 && g_miniPos < 5); setMini(0);
     { Canvas k(SW, SH); int bad = 0; for (g_setTab = 0; g_setTab < 3; g_setTab++) { g_setY = 0; drawSettings(*k.g, SH); bad += g_spots.size() < 3 || g_setMax < 0; setScroll(99999); bad += g_setY != g_setMax; setScroll(-99999); bad += g_setY != 0; } g_setTab = 0; ok("설정 세 칸이 그려지고 끝까지 스크롤", !bad); }
+    // ---- 글자 대비: WCAG 2.1 AA는 보통 크기의 글자에 4.5 이상을 요구한다 ----
+    { auto lum = [](Color c) { auto f = [](int v) { double x = v / 255.; return x <= .03928 ? x / 12.92 : pow((x + .055) / 1.055, 2.4); }; return .2126 * f(c.GetR()) + .7152 * f(c.GetG()) + .0722 * f(c.GetB()); }; auto cr = [&](Color a, Color b) { double x = lum(a), y = lum(b); return (max(x, y) + .05) / (min(x, y) + .05); };
+      const Color WH(255, 255, 255, 255), HOV(255, 234, 237, 240); double low = 99; for (Color t : { INK, SUB, BLUE }) for (Color b : { WH, LINE, PALE, HOV }) low = min(low, cr(t, b)); low = min(low, min(cr(WH, BLUE), cr(RED, WH))); fprintf(out, "INFO 가장 낮은 글자 대비 %.2f\n", low); ok("글자 대비가 모두 4.5 이상", low >= 4.5); }
     // ---- 의견 보내기와 개발 기록 ----
     { setAct(S_COPY); W got; if (OpenClipboard(0)) { HANDLE m = GetClipboardData(CF_UNICODETEXT); if (m) { got = (wchar_t *)GlobalLock(m); GlobalUnlock(m); } CloseClipboard(); } ok("메일 주소를 복사", g_copied && got == DEV_MAIL); setAct(S_QUOTE); ok("다른 것을 누르면 복사 표시가 돌아옴", !g_copied); bool none = true; for (auto &e : HISTORY) none &= !*e.side; ok("개발 기록에 날짜가 없음", none); }
     // ---- 명언과 설명 풍선 ----

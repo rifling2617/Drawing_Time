@@ -32,7 +32,7 @@ P=$(probe); ok "체험판이 켜지고 큰 창이 보임" 'grep -q " DrawTimeDem
 echo "== E2E"
 shot a $MINI; draw; sleep .15; shot b $MINI; sleep .8; shot c $MINI
 ok "그리면 시간이 오름" '! same a b'; ok "떼면 0.15초 뒤에도 0.95초 뒤에도 같은 시간" 'same b c'
-for i in 1 2 3 4 5 6; do draw 12; done; sleep .5; shot t 260x100+670+45; ok "20분 목표 달성 화면" '[ $(convert $TMP/t.png -fill black +opaque "#2E7CF6" -format "%[fx:int(mean*w*h)]" info:) -gt 100 ]'
+for i in 1 2 3 4 5 6; do draw 12; done; sleep .5; shot t 260x100+670+45; ok "20분 목표 달성 화면" '[ $(convert $TMP/t.png -fill black +opaque "#1B64DA" -format "%[fx:int(mean*w*h)]" info:) -gt 100 ]'
 sleep 4; xdotool mousemove $XB click 1; sleep .4; ok "X를 누르면 작은 창만 꺼짐" '! has DrawTimeX && has DrawTimeDemo'; ok "X 상태 저장" '[ "$(reg DrawTimeDemo mini)" = 0x5 ]'
 shot d $BIG; draw 30; sleep .4; shot e $BIG; ok "작은 창을 꺼도 시간은 오름" '! same d e'
 xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'); ok "톱니바퀴가 설정 창을 엶" '[ -n "$S" ]'

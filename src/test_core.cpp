@@ -24,6 +24,14 @@ int main() {
     int jan = dayOf(2027, 1, 1); l.ms[jan] = 1000; l.ms[dayOf(2026, 12, 31)] = 2000; ok("해를 넘는 주", l.week(jan) == 3000 && l.month(jan) == 1000);
     Log r; r.parse(l.text()); ok("저장 왕복", r.ms == l.ms);
     Log bad; bad.parse("garbage\n2026-13-01 5\n2026-12-01 -4\n2026-12-02 999999\n2026-12-03 60\r\n2026-12-0"); ok("깨진 줄은 건너뜀", bad.ms.size() == 1 && bad.day(dayOf(2026, 12, 3)) == 60000);
+    // ---- 입력 검증: 형식이 조금이라도 다르면 읽지 않고 손상으로 알린다 ----
+    { auto rej = [](const std::string &t) { Log l; return !l.parse(t) && l.ms.empty(); };
+      ok("없는 날짜를 다른 날로 바꿔 읽지 않음", rej("2026-02-30 100\n") && rej("2026-02-29 100\n") && rej("2026-04-31 5\n") && !rej("2024-02-29 100\n"));
+      { Log l; l.parse("2026-03-02 7200\n2026-02-30 5\n"); ok("없는 날짜가 진짜 기록을 덮지 않음", l.day(dayOf(2026, 3, 2)) == 7200000); }
+      ok("줄바꿈이 사라져 붙은 두 줄은 손상", rej("2026-12-01 100 2026-12-02 200\n") && rej("2026-12-01 1002026-12-02 200\n") && rej("2026-12-01 100abc\n"));
+      ok("수식, SQL, HTML, 빈 값, 음수, 넘치는 값", rej("=1+1\n") && rej("'; DROP TABLE x;--\n") && rej("<script>alert(1)</script>\n") && rej(" \n") && rej("2026-12-01 \n") && rej("2026-12-01 -5\n") && rej("2026-12-01 90001\n") && rej("2026-12-01 99999999999999999999\n") && rej("99999999999-1-1 5\n"));
+      ok("아주 긴 줄과 0으로 채워진 파일", rej(std::string(1 << 20, '9')) && rej(std::string(4096, '\0')));
+      ok("버전 답의 수식, 음수, 다른 항목에 숨긴 태그", !latestVersion("{\"tag_name\":\"v17=cmd\"}") && !latestVersion("{\"tag_name\":\"v-5\"}") && !latestVersion("{\"tag_name\":\"=v17\"}") && !latestVersion("{\"tag_name\":\"\"}") && !latestVersion("{\"tag_name\":null}") && latestVersion("{\"body\":\"\\\"tag_name\\\": \\\"v99\\\"\",\"tag_name\":\"v16\"}") == 16); }
     { Tracker t; i64 n = 1000; ok("펜이 없으면 오르지 않음", run(t, n, 60000, false, true) == 0); }
     { Tracker t; i64 n = 1000; run(t, n, 100, true, true); ok("그리면 실제 시간만큼 오름", run(t, n, 60000, true, true) == 60000);
       n += 37; i64 s = t.contact(&t, false, n, true); ok("뗀 순간까지만 더함", s == 37 && !t.counting); ok("떼면 바로 멈춤", run(t, n, 60000, false, true) == 0);

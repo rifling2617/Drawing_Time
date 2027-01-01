@@ -47,10 +47,11 @@ struct Log {
         bool all = true;
         for (size_t p = 0; p < s.size();) {
             size_t e = s.find('\n', p); if (e == std::string::npos) e = s.size();
-            int y, m, d; long long v;
-            if (sscanf(s.substr(p, e - p).c_str(), "%d-%d-%d %lld", &y, &m, &d, &v) == 4 && y > 1999 && y < 3000 && m > 0 && m < 13 && d > 0 && d < 32 && v >= 0 && v <= 90000)
+            int y, m, d, end = 0; long long v; std::string l = s.substr(p, e - p); if (!l.empty() && l.back() == '\r') l.pop_back();
+            // 줄 전체가 형식에 맞을 때만 읽는다. 뒤에 다른 글자가 붙었거나(두 줄이 붙은 경우) 없는 날짜면 손상으로 본다
+            if (sscanf(l.c_str(), "%4d-%2d-%2d %6lld%n", &y, &m, &d, &v, &end) == 4 && (size_t)end == l.size() && y > 1999 && y < 3000 && m > 0 && m < 13 && d > 0 && d <= monthDays(dayOf(y, m, 1)) && v >= 0 && v <= 90000)
                 ms[dayOf(y, m, d)] = v * 1000;
-            else if (e > p && s.substr(p, e - p) != "\r") all = false;
+            else if (!l.empty()) all = false;
             p = e + 1;
         }
         return all;

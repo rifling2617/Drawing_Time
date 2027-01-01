@@ -38,7 +38,7 @@ static std::vector<W> infoText(int k) {
     return { L"켜면 OBS 같은 방송 프로그램이나 화면 녹화에 이 앱의 창이 나오지 않습니다. 내 모니터에는 그대로 보입니다." };
 }
 static void drawInfo(Graphics &g, const W &title, float y, int k) {      // 제목 오른쪽의 i
-    float cx = SP + textW(g, title, g_med, 15) + 16, cy = y + 10; bool hot = g_setHot == S_INFO + k; Color c = hot ? BLUE : Color(255, 107, 118, 132);
+    float cx = SP + textW(g, title, g_med, 15) + 16, cy = y + 10; bool hot = g_setHot == S_INFO + k; Color c = hot ? BLUE : SUB;
     Pen p(c, 1.4f); g.DrawEllipse(&p, cx - 7.5f, cy - 7.5f, 15.f, 15.f); box(g, cx - 1, cy - 4.4f, 2, 2, 1, c); box(g, cx - .8f, cy - 1.2f, 1.6f, 5.4f, .8f, c); g_spots.push_back({ RectF(cx - 12, cy - 12, 24, 24), S_INFO + k });
 }
 static void drawTip(Graphics &g, float h) {
@@ -98,7 +98,7 @@ static void drawSettings(Graphics &g, float h) {
     // 탭은 내용 위에 그려 스크롤해도 남는다
     box(g, 0, 0, SW, STOP, 0, Color(255, 255, 255, 255)); box(g, 0, STOP - 1, SW, 1, 0, Color(255, 229, 232, 235));
     for (int i = 0; i < 3; i++) {
-        float w = textW(g, TABS[i], g_bold, 16); bool sel = i == g_setTab; text(g, TABS[i], g_bold, 16, x, 22, sel ? INK : g_setHot == S_TAB + i ? SUB : Color(255, 139, 149, 161));
+        float w = textW(g, TABS[i], g_bold, 16); bool sel = i == g_setTab; text(g, TABS[i], g_bold, 16, x, 22, sel ? INK : g_setHot == S_TAB + i ? Color(255, 78, 89, 104) : SUB);
         if (sel) box(g, x, STOP - 3, w, 3, 1.5f, INK);
         tabs.push_back({ RectF(x - 8, 10, w + 16, STOP - 12), S_TAB + i }); x += w + 26;
     }

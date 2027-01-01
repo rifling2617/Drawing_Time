@@ -54,7 +54,10 @@ static const wchar_t *regKey() { return g_demo ? L"Software\\DrawTimeDemo" : L"S
 static const wchar_t *RUN = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static DWORD getNum(const wchar_t *n, DWORD def) { DWORD v, s = sizeof v; return RegGetValueW(HKEY_CURRENT_USER, regKey(), n, RRF_RT_REG_DWORD, 0, &v, &s) ? def : v; }
 static void setNum(const wchar_t *n, DWORD v) { RegSetKeyValueW(HKEY_CURRENT_USER, regKey(), n, REG_DWORD, &v, sizeof v); }
-static W getStr(const wchar_t *n) { wchar_t b[2048]; DWORD s = sizeof b; return RegGetValueW(HKEY_CURRENT_USER, regKey(), n, RRF_RT_REG_SZ, 0, b, &s) ? L"" : b; }
+static W getStr(const wchar_t *n) {      // 길이를 먼저 물어 그만큼 읽는다. 칸이 정해져 있으면 긴 목록을 빈 것으로 읽고, 다음에 저장할 때 지워 버린다
+    DWORD s = 0; if (RegGetValueW(HKEY_CURRENT_USER, regKey(), n, RRF_RT_REG_SZ, 0, 0, &s)) return L"";
+    W b(s / 2 + 1, 0); s = (DWORD)b.size() * 2; return RegGetValueW(HKEY_CURRENT_USER, regKey(), n, RRF_RT_REG_SZ, 0, &b[0], &s) ? L"" : W(b.c_str());
+}
 static void setStr(const wchar_t *n, const W &v) { RegSetKeyValueW(HKEY_CURRENT_USER, regKey(), n, REG_SZ, v.c_str(), (DWORD)(v.size() + 1) * 2); }
 static W exePath() { static wchar_t b[32768]; GetModuleFileNameW(0, b, 32768); return b; }
 static bool autorun() { return RegGetValueW(HKEY_CURRENT_USER, RUN, L"DrawTime", RRF_RT_REG_SZ, 0, 0, 0) == 0; }
@@ -67,23 +70,36 @@ static bool fromZip();
 static void fixAutorun() { if (!fromZip() && autorun()) setAutorun(true); }      // 자동 실행은 사용자가 켤 때만 등록한다. 이미 켜 둔 PC에서 파일을 옮겼으면 경로만 고친다
 
 // ---- 기록 파일 ----
+static i64 g_saveFail = -1;              // 저장이 안 되기 시작한 시각. -1이면 정상
+static bool saveBad() { return g_loadFailed || (g_saveFail >= 0 && now() - g_saveFail > 15000); }      // 잠깐 잠긴 것은 알리지 않는다
+enum { RD_OK, RD_NONE, RD_FAIL };
+static int readFile(const wchar_t *name, std::string &s) {
+    HANDLE f = CreateFileW((g_dir + name).c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if (f == INVALID_HANDLE_VALUE) { DWORD e = GetLastError(); return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? RD_NONE : RD_FAIL; }
+    DWORD size = GetFileSize(f, 0), n = 0; if (size > 4 << 20) { CloseHandle(f); return RD_FAIL; }      // 100년치도 1MB가 안 된다
+    s.assign(size, 0); bool ok = s.empty() || ReadFile(f, &s[0], (DWORD)s.size(), &n, 0); CloseHandle(f); s.resize(n); return ok ? RD_OK : RD_FAIL;
+}
+// 예비본(record_backup.txt): 켤 때와 날짜가 바뀔 때 정상 기록을 한 벌 더 둔다. 기록이 갑자기 짧아졌으면 예비본을 덮지 않는다
+static Log backupLog() { std::string s; Log b; if (readFile(L"\\record_backup.txt", s) == RD_OK) b.parse(s); return b; }
+static void backup() {
+    if (g_demo || g_loadFailed || g_dirty || g_log.ms.empty() || g_log.ms.size() < backupLog().ms.size()) return;
+    CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_backup.txt").c_str(), FALSE);
+}
 static void load() {
-    HANDLE f = CreateFileW((g_dir + L"\\record.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    if (f == INVALID_HANDLE_VALUE) { DWORD e = GetLastError(); g_loadFailed = e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND; return; }
-    DWORD size = GetFileSize(f, 0), n = 0; if (size > 4 << 20) { CloseHandle(f); g_loadFailed = true; return; }      // 100년치도 1MB가 안 된다
-    std::string s(size, 0);
-    if (!s.empty() && !ReadFile(f, &s[0], (DWORD)s.size(), &n, 0)) g_loadFailed = true;
-    CloseHandle(f); s.resize(n);
-    if (!g_log.parse(s) && !g_loadFailed) CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_damaged.txt").c_str(), FALSE);     // 다음 저장이 덮어쓰기 전에 원본을 남긴다
+    std::string s; int r = readFile(L"\\record.txt", s); g_loadFailed = r == RD_FAIL; if (r != RD_OK) return;
+    if (g_log.parse(s) && !s.empty()) { backup(); return; }
+    CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_damaged.txt").c_str(), FALSE);     // 다음 저장이 덮어쓰기 전에 원본을 남긴다
+    for (auto &e : backupLog().ms) if (g_log.ms.insert(e).second) g_dirty = true;      // 읽지 못한 날짜만 예비본에서 채운다
 }
 static void save() {
     g_lastSave = now();
     if (g_demo || !g_dirty || g_loadFailed) return;         // 못 읽은 기록을 덮어쓰지 않는다
+    if (g_saveFail < 0) g_saveFail = g_lastSave;            // 끝까지 저장하면 지운다
     W p = g_dir + L"\\record.txt", t = p + L".tmp"; std::string s = g_log.text(); DWORD n = 0;
     HANDLE f = CreateFileW(t.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (f == INVALID_HANDLE_VALUE) return;
     bool ok = WriteFile(f, s.data(), (DWORD)s.size(), &n, 0) && n == s.size() && FlushFileBuffers(f); CloseHandle(f);
-    if (ok && MoveFileExW(t.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) g_dirty = false;
+    if (ok && MoveFileExW(t.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { g_dirty = false; g_saveFail = -1; }
 }
 
 // ---- 앞에 있는 프로그램 ----
@@ -228,7 +244,7 @@ static void onInput(HRAWINPUT hi) {
 
 // ---- 그리기 도구 ----
 static PrivateFontCollection *g_fonts; static FontFamily *g_med, *g_bold;
-static Color INK(255, 25, 31, 40), SUB(255, 107, 118, 132), LINE(255, 242, 244, 246), BLUE(255, 46, 124, 246), PALE(255, 230, 240, 254), BARS(255, 168, 203, 251);
+static Color INK(255, 25, 31, 40), SUB(255, 86, 97, 112), LINE(255, 242, 244, 246), BLUE(255, 27, 100, 218), PALE(255, 230, 240, 254), BARS(255, 168, 203, 251);
 static Color fade(Color c, float a) { return Color((BYTE)(c.GetA() * clamp01(a)), c.GetR(), c.GetG(), c.GetB()); }
 static void loadFonts() {
     g_fonts = new PrivateFontCollection;
@@ -332,7 +348,7 @@ static void drawCaption(Graphics &g) {   // 최소화, 최대화, 닫기
     if (g_update) {                      // 새 버전이 있으면 이름 자리에 다운로드 페이지를 여는 단추를 둔다
         W s = L"새 버전 " + updateName() + L" 받기"; g_updateW = textW(g, s, g_med, 12) + 20; bool hot = g_hot == H_UPDATE;
         box(g, PAD - 6, 9, g_updateW, 24, 12, hot ? BLUE : PALE); text(g, s, g_med, 12, PAD + 4, 13, hot ? Color(255, 255, 255, 255) : BLUE);
-    } else text(g, L"Drawing_Time", g_med, 11, PAD, 14, Color(255, 139, 149, 161));
+    } else text(g, L"Drawing_Time", g_med, 11, PAD, 14, SUB);
     for (int i = 0; i < 3; i++) {
         float x = btnX(i), cx = floorf(x + BTN / 2), cy = 21; bool hot = g_hot == H_MIN + i; if (hot) box(g, x + 1, 7, BTN - 2, 28, 8, i == 2 ? Color(255, 232, 17, 35) : LINE);
         Pen p(hot && i == 2 ? Color(255, 255, 255, 255) : Color(255, 78, 89, 104), 1.2f);
@@ -348,10 +364,10 @@ static void drawWidget(Graphics &g, bool topOnly = false) {     // drawCard 위�
     i64 td = g_log.day(g_day);
     // 제목과 상태
     text(g, g_demo ? L"체험 모드, 60배속" : L"오늘 그린 시간", g_med, 14, PAD, 23 + CAP, SUB);
-    bool on = g_track.counting; W st = on ? L"그리는 중" : t - g_penSeen < 2000 && !g_front ? L"그림 프로그램 밖" : noTablet() ? L"태블릿 없음" : L"쉬는 중";
+    bool on = g_track.counting; W st = saveBad() ? L"저장 안 됨" : on ? L"그리는 중" : t - g_penSeen < 2000 && !g_front ? L"그림 프로그램 밖" : noTablet() ? L"태블릿 없음" : L"쉬는 중";
     const float R = PAD + L.in - 26; float sw = textW(g, st, g_med, 12); text(g, st, g_med, 12, R - sw, 24 + CAP, SUB);
     { SolidBrush b(on ? BLUE : Color(255, 201, 205, 210)); g.FillEllipse(&b, R - sw - 13, 28.f + CAP, 7.f, 7.f); }
-    drawGear(g, PAD + L.in - 7, 31.5f + CAP, g_hot == H_GEAR ? INK : Color(255, 139, 149, 161));
+    drawGear(g, PAD + L.in - 7, 31.5f + CAP, g_hot == H_GEAR ? INK : SUB);
     // 오늘 시간: 바뀐 숫자만 위로 굴러 올라간다
     W cur = hero((i64)(td * in)); float x = PAD, y = 46 + CAP, rp = in < 1 ? 1 : ease(prog(g_roll, 320)), cell = textW(g, L"0", g_bold, 40);
     for (size_t i = 0; i < cur.size(); i++) {
@@ -481,7 +497,7 @@ static void stepToast() {
 }
 
 // ---- 작은 시간: 그림 프로그램이 앞에 있는 동안 항상 맨 위에 뜬다. 펜과 클릭은 그대로 통과하고 X만 눌린다 ----
-static Color RED(255, 224, 36, 36);
+static Color RED(255, 208, 24, 24);
 static int g_miniPos;            // 0 위 가운데(기본), 5 표시하지 않음. 1~4는 v13까지 고를 수 있던 위 왼쪽, 위 오른쪽, 아래 왼쪽, 아래 오른쪽이며, 저장해 둔 사용자를 위해 자리만 지킨다
 static bool g_miniOn, g_unlock, g_custom; static int g_btnHot; const float MH = 34, XW = 26, BW = 2 * XW;     // g_unlock: 고정을 풀어 옮길 수 있는 상태, g_custom: 직접 옮긴 위치를 쓰는 중
 static POINT g_miniAt;           // 직접 옮긴 위치(화면 좌표)
@@ -498,9 +514,9 @@ static void drawMini(Graphics &g, i64 v, float w) {
 }
 static void drawButtons(Graphics &g) {                 // 자물쇠와 X. 알파가 0인 곳은 클릭이 통과하므로 칸 전체를 아주 옅게 칠한다
     box(g, 0, 0, BW, MH - 6, 0, Color(1, 255, 255, 255)); if (g_btnHot) box(g, g_btnHot == 2 ? XW + 3 : 3, 4, 20, 20, 10, Color(255, 229, 232, 235));
-    Color k = g_unlock ? BLUE : g_btnHot == 1 ? INK : Color(255, 107, 118, 132); Pen a(k, 1.6f); float s = g_unlock ? 4.f : 0;       // 풀리면 고리가 옆으로 열린다
+    Color k = g_unlock ? BLUE : g_btnHot == 1 ? INK : SUB; Pen a(k, 1.6f); float s = g_unlock ? 4.f : 0;       // 풀리면 고리가 옆으로 열린다
     box(g, 8, 13, 10, 8, 2, k); g.DrawArc(&a, 10 + s, 7.f, 6.f, 7.f, 180.f, 180.f); g.DrawLine(&a, 10 + s, 10.f, 10 + s, 13.f); if (!g_unlock) g.DrawLine(&a, 16.f, 10.f, 16.f, 13.f);
-    g.TranslateTransform(XW, 0); Pen p(g_btnHot == 2 ? INK : Color(255, 107, 118, 132), 1.6f); g.DrawLine(&p, 9.5f, 10.5f, 16.5f, 17.5f); g.DrawLine(&p, 16.5f, 10.5f, 9.5f, 17.5f);
+    g.TranslateTransform(XW, 0); Pen p(g_btnHot == 2 ? INK : SUB, 1.6f); g.DrawLine(&p, 9.5f, 10.5f, 16.5f, 17.5f); g.DrawLine(&p, 16.5f, 10.5f, 9.5f, 17.5f);
 }
 static POINT g_xPos;
 static void paintX() { Canvas c(BW, MH - 6); drawButtons(*c.g); c.show(g_miniX, g_xPos); }
@@ -655,7 +671,7 @@ static void tick() {
     static i64 lastSlow = -1000, lastTray; static UINT rate; static W sig; i64 t = now();
     if (t - lastSlow >= 150) { lastSlow = t; checkFront(); order(); }
     static i64 lost; if (!g_mouseDown || g_front || g_guide) lost = t; else if (t - lost > 1000) g_mouseDown = false;      // 누른 채 화면이 잠기면 떼는 신호가 오지 않는다. 돌아와서 움직이기만 해도 세는 것을 막는다. 안내의 연습은 그림 프로그램 밖에서 긋는 것이라 뺀다
-    int d = today(); if (d != g_day) { save(); g_day = d; g_goal = g_log.day(d) / GOAL_MS; g_chart = t; }
+    int d = today(); if (d != g_day) { save(); backup(); g_day = d; g_goal = g_log.day(d) / GOAL_MS; g_chart = t; }
     addTime(g_track.advance(t, g_front));
     i64 v = g_log.day(g_day); if (v / GOAL_MS > g_goal) { g_goal = v / GOAL_MS; startToast((int)g_goal * 20); }
     if (t - g_lastSave > 10000) save();
@@ -663,7 +679,7 @@ static void tick() {
     W h = hero(v); if (h != g_heroCur) { g_heroPrev = g_heroCur; g_heroCur = h; g_roll = t; }
     updateQuote();
     bool whole = t - g_intro < 950 || t - g_chart < 1000 || t - g_quoteT < 550, anim = whole || t - g_roll < 350;
-    W s = std::to_wstring(v / 1000) + (g_track.counting ? L"a" : L"b") + (noTablet() ? L"n" : L"t") + (t - g_penSeen < 2000 && !g_front ? L"o" : L"i") + std::to_wstring(g_hot) + L"," + std::to_wstring(g_hotBar) + (g_hover ? L"h" : L"");
+    W s = std::to_wstring(v / 1000) + (g_track.counting ? L"a" : L"b") + (noTablet() ? L"n" : L"t") + (t - g_penSeen < 2000 && !g_front ? L"o" : L"i") + (saveBad() ? L"x" : L"") + std::to_wstring(g_hot) + L"," + std::to_wstring(g_hotBar) + (g_hover ? L"h" : L"");
     guideTick(); stepMini(); static i64 painted; if (g_resizing) { static SIZE ls; static POINT lp; if (ls.cx != g_size.cx || ls.cy != g_size.cy || lp.x != g_pos.x || lp.y != g_pos.y) { ls = g_size; lp = g_pos; paint(); } } else if (anim || (s != sig && (!g_track.counting || t - painted >= 100))) { sig = s; painted = t; paint(whole); }
     if (!whole && !g_hover && !g_resizing && g_card) dropCard();       // 부분만 고칠 때는 흰 바탕이면 되므로 메모리를 돌려준다
     stepToast();

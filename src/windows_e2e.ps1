@@ -4,7 +4,7 @@ param([string]$Out, [ValidateSet('app', 'data', 'security')][string]$Part)
 if (-not $env:GITHUB_ACTIONS) { throw '시험용 Windows에서만 실행하세요. 이 시험은 앱의 기록과 설정을 지웁니다.' }
 $ErrorActionPreference = 'Continue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $script:F = 0
 function ok($t, $v) { if ($v) { "PASS $t" } else { "FAIL $t"; $script:F++ } }
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Runtime, Microsoft.Win32.Primitives @'
+Add-Type @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
 public static class U {
   public delegate bool P(IntPtr h, IntPtr l);
@@ -29,6 +29,7 @@ public static class U {
   public static void Flood(int n) { for (int i = 0; i < n; i++) mouse_event(1, i % 2 == 0 ? 1 : -1, 0, 0, IntPtr.Zero); }
 }
 '@
+if (-not ('U' -as [type])) { throw '시험 도구를 만들지 못했습니다' }      # 도구 없이 이어 가면 실패가 통과로 보일 수 있다
 $K = 'HKCU:\Software\DrawTime'; $D = "$env:LOCALAPPDATA\DrawTime"; $R = "$D\record.txt"; $T = Join-Path $env:RUNNER_TEMP 'dt'; mkdir -Force $T | Out-Null
 function stopAll { Get-Process Drawing_Time, Drawing_Time_Demo -ErrorAction Ignore | Stop-Process -Force; Start-Sleep -Milliseconds 500 }
 function fresh { stopAll; Remove-Item -Recurse -Force $D, $K -ErrorAction Ignore; New-Item -Force $K | Out-Null; mkdir -Force $D | Out-Null; reg_ guideDone 1; reg_ closeTold 1 }

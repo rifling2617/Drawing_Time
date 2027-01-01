@@ -18,22 +18,22 @@ for k in DrawTimeDemo DrawTime; do $WINE reg delete "HKCU\\Software\\$k" /f >/de
 
 echo "== 체험판에서 끝까지"
 run "$(z $V/Drawing_Time_Demo.exe)"; sleep 4; ok "처음 켜면 안내가 뜸" where; shot 0
-click $NEXT; shot 1; click $NEXT; sleep .3; shot 2; ok "펜 단계는 긋기 전에 [다음]이 없음" '! blue 2 150 560 2E7CF6'
-click 300 580; shot 2h; ok "[잘 안 돼요]가 도움말을 엶" 'blue 2h 60 580 2E7CF6'; click 130 580
-at 100 300; xdotool mousedown 1; for i in $(seq 75); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; shot 2d; xdotool mouseup 1; sleep 1.6; shot 2e; ok "3초 긋고 떼면 [다음]이 나옴" 'blue 2e 150 560 2E7CF6'
+click $NEXT; shot 1; click $NEXT; sleep .3; shot 2; ok "펜 단계는 긋기 전에 [다음]이 없음" '! blue 2 150 560 1B64DA'
+click 300 580; shot 2h; ok "[잘 안 돼요]가 도움말을 엶" 'blue 2h 60 580 1B64DA'; click 130 580
+at 100 300; xdotool mousedown 1; for i in $(seq 75); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; shot 2d; xdotool mouseup 1; sleep 1.6; shot 2e; ok "3초 긋고 떼면 [다음]이 나옴" 'blue 2e 150 560 1B64DA'
 click $NEXT; sleep 1; where; run "$(z $PAINT)"; sleep 4; P=$(probe); ok "그림 프로그램 단계에서 안내가 맨 위에 남음" 'grep -q "DrawTimeGuide top" <<<"$P"'; shot 3
-xdotool mousemove 150 300 click 1; sleep .6; xdotool mousedown 1; for i in $(seq 75); do xdotool mousemove $((150+(i*9)%300)) $((250+(i*7)%200)); sleep .05; done; xdotool mouseup 1; sleep .6; shot 3e; ok "그림 프로그램에서 3초 그으면 [다음]이 나옴" 'blue 3e 150 560 2E7CF6'
+xdotool mousemove 150 300 click 1; sleep .6; xdotool mousedown 1; for i in $(seq 75); do xdotool mousemove $((150+(i*9)%300)) $((250+(i*7)%200)); sleep .05; done; xdotool mouseup 1; sleep .6; shot 3e; ok "그림 프로그램에서 3초 그으면 [다음]이 나옴" 'blue 3e 150 560 1B64DA'
 import -window root $T/full.png; click $NEXT; sleep .4; where; shot 4; click 420 315; ok "작은 시간 끄고 켜기" '[ "$(reg DrawTimeDemo mini)" = 0x5 ]'; click 420 315
 click $NEXT; shot 5; click $NEXT; sleep .5; ok "끝내면 안내가 닫히고 다시 뜨지 않게 저장" '! where && [ "$(reg DrawTimeDemo guideDone)" = 0x1 ]'
 kill_wine; run "$(z $V/Drawing_Time_Demo.exe)"; sleep 4; ok "다음에 켜면 안내 없이 시작" '! where && probe | grep -q " DrawTimeDemo"'
 
 echo "== 실제용, 태블릿 없음"
-kill_wine; run "$(z $V/Drawing_Time.exe)"; sleep 4; where; click $NEXT; at 20 500; sleep .3; shot r0; ok "도구 고르기 단계가 나옴" 'blue r0 150 560 2E7CF6'; click $NEXT; shot r1; ok "태블릿이 없으면 [다음]이 없음" '! blue r1 150 560 2E7CF6'
-click $NEXT; click 340 580; sleep .3; shot r2; at 100 300; xdotool mousedown 1; for i in $(seq 60); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; xdotool mouseup 1; sleep 1.3; shot r3; ok "막혀도 넘어갈 수 있고, 마우스로는 통과되지 않음" '! blue r3 150 560 2E7CF6 && [ "$(reg DrawTime gTablet)" = 0x2 ]'
+kill_wine; run "$(z $V/Drawing_Time.exe)"; sleep 4; where; click $NEXT; at 20 500; sleep .3; shot r0; ok "도구 고르기 단계가 나옴" 'blue r0 150 560 1B64DA'; click $NEXT; shot r1; ok "태블릿이 없으면 [다음]이 없음" '! blue r1 150 560 1B64DA'
+click $NEXT; click 340 580; sleep .3; shot r2; at 100 300; xdotool mousedown 1; for i in $(seq 60); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; xdotool mouseup 1; sleep 1.3; shot r3; ok "막혀도 넘어갈 수 있고, 마우스로는 통과되지 않음" '! blue r3 150 560 1B64DA && [ "$(reg DrawTime gTablet)" = 0x2 ]'
 ok "켜고 안내를 보는 동안 자동 실행을 등록하지 않음" '! $WINE reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v DrawTime >/dev/null 2>&1'
 click 400 36; ok "[나중에 하기]는 안내만 닫음" '! where && probe | grep -q " DrawTime "'; kill_wine; run "$(z $V/Drawing_Time.exe)"; sleep 4; ok "나중에 하기 뒤에는 다음에 다시 뜸" where
 click 60 30; kill_wine; run "$(z $V/Drawing_Time.exe)"; sleep 4; where; click $NEXT; click 240 280; ok "마우스를 고르면 저장됨" '[ "$(reg DrawTime input)" = 0x1 ]'; click $NEXT; sleep .3
-at 100 300; xdotool mousedown 1; for i in $(seq 75); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; xdotool mouseup 1; sleep 1.6; shot rm; ok "마우스를 고르면 태블릿 없이 긋기 단계를 통과" 'blue rm 150 560 2E7CF6'
+at 100 300; xdotool mousedown 1; for i in $(seq 75); do at $((100+(i*9)%280)) $((270+(i*7)%110)); sleep .05; done; xdotool mouseup 1; sleep 1.6; shot rm; ok "마우스를 고르면 태블릿 없이 긋기 단계를 통과" 'blue rm 150 560 1B64DA'
 kill_wine; Z=$C/users/$(ls $C/users | grep -v Public | head -1)/Temp/Temp1_test; W=$(WINEDEBUG=-all $WINE cmd /c 'echo %TEMP%' 2>/dev/null | tr -d '\r' | tail -1); Z=$C/$(echo "${W#C:\\}" | tr '\\' /)/Temp1_test; mkdir -p "$Z"; cp $V/Drawing_Time.exe "$Z/"
 run "$W\\Temp1_test\\Drawing_Time.exe"; sleep 4; where; shot u; click $NEXT; sleep 1; ok "압축을 안 풀고 열면 안내하고 [앱 닫기]로 끝남" '! probe | grep -q " DrawTime"'
 rm -r "$Z"; kill_wine; echo "실패 $F"; echo $T; exit $F
