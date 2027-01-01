@@ -351,7 +351,7 @@ static void drawGear(Graphics &g, float cx, float cy, Color c) {
     Pen ring(c, 2.2f), tooth(c, 2.6f); g.DrawEllipse(&ring, cx - 4.4f, cy - 4.4f, 8.8f, 8.8f);
     for (int i = 0; i < 8; i++) { float a = i * PI_F / 4, x = cosf(a), y = sinf(a); g.DrawLine(&tooth, cx + x * 5, cy + y * 5, cx + x * 7.6f, cy + y * 7.6f); }
 }
-static W hero(i64 ms) { return hm(ms); }
+static W hero(i64 ms) { return hm(ms / 60000 * 60000); }      // 초는 옆에 따로 적는다
 static void drawCard(Graphics &g) {
     if (!L.mg) { g.Clear(BG); return; }                 // 최대화하면 그림자와 둥근 모서리가 없다
     for (int i = 10; i > 0; i--) box(g, MG - i * 1.5f, MG - i * 1.5f + 5, L.w + i * 3.f, L.h + i * 3.f, 24 + i * 1.5f, Color(3, 20, 30, 50));
@@ -390,12 +390,21 @@ static void drawClock(Graphics &g, bool date) {     // 숫자마다 같은 폭�
 static W md(int day, const wchar_t *f) { int y, m, d; civil(day, y, m, d); wchar_t b[32]; swprintf(b, 32, f, m, d); return b; }
 static W weekText(int day) { int a = weekStart(day); return md(a, L"%d월 %d일") + L"~" + md(a + 6, L"%d월 %d일"); }
 static W monthText(int day) { int y, m, d; civil(day, y, m, d); return std::to_wstring(y) + L"년 " + std::to_wstring(m) + L"월"; }
+static const wchar_t *FUTURE = L"미래";      // 아직 오지 않은 날
+static void drawFuture(Graphics &g, float a) {      // 한 달은 막대가 좁아 오지 않은 날을 한데 묶어 적고, 그 구간의 바닥선을 빨갛게 한다. 하루나 이틀만 남아 좁으면 세로로 적는다
+    const int from = g_day + 1 - firstDay(), n = bars(); if (from >= n) return; float x0, x1, w; barRect(from, x0, w); barRect(n - 1, x1, w); x1 += w;
+    { Pen p(RED, 1.6f); g.DrawLine(&p, x0, L.by1 + .5f, x1, L.by1 + .5f); } const float cx = (x0 + x1) / 2; const Color c = fade(RED, a);
+    if (x1 - x0 >= textW(g, FUTURE, g_med, 11)) text(g, FUTURE, g_med, 11, cx, L.by1 - 16, c, 1); else for (int k = 0; k < 2; k++) text(g, W(1, FUTURE[k]), g_med, 11, cx, L.by1 - 29 + k * 13, c, 1);
+}
 static void drawBar(Graphics &g, int i, i64 mx, float a) {      // 막대 하나와 그 안의 시간. 막대가 낮아 글자가 안 들어가면 바로 위에 적는다
     const int day = firstDay() + i; const i64 v = g_log.day(day); const bool td = day == g_day; float bx, bw; barRect(i, bx, bw); const float h = v ? max(3.f, (L.by1 - L.by0) * v / mx) * a : 0;
-    box(g, bx, L.by1 - h, bw, h, min(5.f, bw / 2), td ? g_hotBar == i ? ACCHOT : ACC : g_hotBar == i ? BARHOT : BARS, true); if (g_month || day > g_day) return;      // 오지 않은 날에는 적지 않는다
-    const float px = 11, line = 13; i64 m = v / 60000; std::vector<W> t; if (m < 60 || textW(g, hm(v), g_med, px) <= bw - 6) t.push_back(hm(v)); else { t.push_back(hm(m / 60 * 3600000)); if (m % 60) t.push_back(hm(m % 60 * 60000)); }
+    box(g, bx, L.by1 - h, bw, h, min(5.f, bw / 2), td ? g_hotBar == i ? ACCHOT : ACC : g_hotBar == i ? BARHOT : BARS, true); if (g_month) return;
+    const float px = 11, line = 13; if (day > g_day) { text(g, FUTURE, g_med, px, bx + bw / 2, L.by1 - h - line - 3, fade(RED, a), 1); return; }
+    i64 m = v / 60000; std::vector<W> t; if (m < 60 || textW(g, hm(v), g_med, px) <= bw - 6) t.push_back(hm(v)); else { t.push_back(hm(m / 60 * 3600000)); if (m % 60) t.push_back(hm(m % 60 * 60000)); }
     const float th = t.size() * line; const bool in = h >= th + 9; float y = in ? L.by1 - h + 5 : L.by1 - h - th - 3; for (auto &s : t) { text(g, s, g_med, px, bx + bw / 2, y, fade(in && td ? ONACC : INK, a), 1); y += line; }
 }
+static bool closeQuits() { return getNum(L"closeQuit", 0) != 0; }      // X를 누르면 완전히 끄는지. 기본은 백그라운드에 남는다. 설정값 "closeQuit"은 직접 바꿀 때만 저장한다
+static const wchar_t *closeHint() { return closeQuits() ? L"닫으면 프로그램이 완전히 꺼집니다" : L"닫아도 백그라운드에서 계속 잽니다"; }
 static void drawWidget(Graphics &g, Part part = ALL) {     // drawCard 위에 그린다. 그 밖에는 초마다 바뀌는 곳만
     i64 t = now(); float in = ease(prog(g_intro, 900)); g.TranslateTransform(L.mg, L.mg); if (part == ALL) drawCaption(g); if (part != TOP_ONLY) drawClock(g, part == ALL); if (part == CLOCK_ONLY) return;
     i64 td = g_log.day(g_day);
@@ -434,17 +443,21 @@ static void drawWidget(Graphics &g, Part part = ALL) {     // drawCard 위에 �
     { GraphicsPath p; rrect(p, L.x1 + .6f, L.sec + .6f, L.in - 1.2f, L.quote - 12 - L.sec - 1.2f, 16); Pen n(EDGE, 1.2f); g.DrawPath(&n, &p); }
     int n = bars(), d0 = firstDay(); i64 mx = 60 * 60000; for (int i = 0; i < n; i++) mx = max(mx, g_log.day(d0 + i));
     text(g, g_month ? L"날짜별 그림 그린 시간" : L"요일별 그림 그린 시간", g_med, 12, L.x1 + SEC + 4, L.sec + 10, SUB);
-    if (g_month) { int d = g_hotBar >= 0 ? d0 + g_hotBar : g_day; text(g, std::to_wstring(d - d0 + 1) + L"일 " + hm(g_log.day(d)), g_med, 12, L.x1 + L.in - SEC - 4, L.sec + 10, INK, 2); }      // 한 달은 막대가 좁아 가리킨 날(없으면 오늘)만 적는다
+    if (g_month) { int d = g_hotBar >= 0 ? d0 + g_hotBar : g_day; const bool fu = d > g_day; text(g, std::to_wstring(d - d0 + 1) + L"일 " + (fu ? W(FUTURE) : hm(g_log.day(d))), g_med, 12, L.x1 + L.in - SEC - 4, L.sec + 10, fu ? RED : INK, 2); }      // 한 달은 막대가 좁아 가리킨 날(없으면 오늘)만 적는다
     { Pen p(EDGE, 1); g.DrawLine(&p, L.x1 + SEC, L.by1 + .5f, L.x1 + L.in - SEC, L.by1 + .5f); }
     for (int i = 0; i < n; i++) {
         float bx, bw; barRect(i, bx, bw); bool td2 = d0 + i == g_day; drawBar(g, i, mx, ease(clamp01((float)(t - g_chart - i * (g_month ? 12 : 45)) / 550))); int yy, mm, dd; civil(d0 + i, yy, mm, dd); const float cx = bx + bw / 2;
         if (!g_month) { text(g, W(1, L"월화수목금토일"[i]), td2 ? g_bold : g_med, 12, cx, L.by1 + 5, td2 ? ACCTX : TX, 1); text(g, md(d0 + i, L"%d/%d"), td2 ? g_bold : g_med, 11, cx, L.by1 + 21, td2 ? ACCTX : SUB, 1); }
         else if (dd == 1 || dd % 5 == 0) text(g, std::to_wstring(dd), g_med, 11, cx, L.by1 + 10, td2 ? INK : SUB, 1);
     }
+    if (g_month) drawFuture(g, ease(clamp01((float)(t - g_chart - 300) / 550)));
     // 명언
     box(g, L.x1, L.quote, L.in, QUOTE_H, 16, g_hot == H_QUOTE ? HOV : LINE); if (g_press == H_QUOTE) flash(g, RectF(L.x1, L.quote, L.in, QUOTE_H), 16, g_pressT); const Quote &q = QUOTES[g_quote]; float a = ease(prog(g_quoteT, 500));
     auto l = wrap(g, q.text, g_med, 14, L.in - 32); for (size_t i = 0; i < l.size(); i++) text(g, l[i], g_med, 14, L.x1 + 16, L.quote + 14 + i * 21 + 6 * (1 - a), fade(INK, a));
     text(g, q.who, g_med, 11, L.x1 + 16, L.quote + QUOTE_H - 44, fade(SUB, a)); text(g, QUOTE_HINT, g_med, 11, L.x1 + L.in - 16, L.quote + QUOTE_H - 24, ACCTX, 2);
+    if (g_hot == H_CLOSE) {              // X에 마우스를 올리면 누르기 전에 어느 쪽인지 알린다
+        const W s = closeHint(); const float w = textW(g, s, g_med, 12) + 24, x = L.w - (L.mg ? 12 : 4) - w; box(g, x, 39, w, 28, 9, TIPBG); text(g, s, g_med, 12, x + 12, 45, WHITE);
+    }
 }
 static Hit hitTest(float x, float y, int &bar) {
     x -= L.mg; y -= L.mg; bar = -1; const float r = PAD + L.in; auto in = [](float v, float a, float b) { return v >= a && v < b; };
@@ -466,7 +479,8 @@ static void paint(bool full = true, bool clockOnly = false) {     // full이 아
     if (cs.cx != g_size.cx || cs.cy != g_size.cy || cm != g_max || !g_view) {          
         delete g_view; dropCard(); g_view = new Canvas(winW(), winH()); full = true; cs = g_size; cm = g_max;
     }
-    g_scale = keep; const i64 now7[7] = { g_log.week(g_day) / 60000, g_log.month(g_day) / 60000, g_log.day(g_day) / 60000, barH(), g_hot * 100 + g_hotBar, g_day * 2 + g_month, g_quote }; g_scale *= L.z;
+    g_scale = keep; const i64 now7[7] = { shownTime(g_log.week(g_day)), shownTime(g_log.month(g_day)), shownTime(g_log.day(g_day)), barH(), g_hot * 100 + g_hotBar, g_day * 2 + g_month, g_quote }; g_scale *= L.z;
+    if (g_hot == H_CLOSE) full = true;      // X의 안내가 현재 시각 줄을 덮으므로 부분만 고치면 지워진다
     if (memcmp(rest, now7, sizeof rest)) { memcpy(rest, now7, sizeof rest); full = true; }
     if (full && !g_card && !g_max) { g_card = new Canvas(winW(), winH()); drawCard(*g_card->g); g_card->g->Flush(FlushIntentionSync); }      // 최대화하면 한 가지 색뿐이라 필요 없다
     Canvas &c = *g_view; RECT r = { 0, 0, c.w, c.h };
@@ -645,8 +659,10 @@ static void taskButton(bool on);
 static void hideBig(bool toTray) {       // 최소화하면 작업 표시줄에, 닫으면 알림 영역에만 남는다. 둘 다 측정은 이어진다
     g_hidden = true; g_hover = false; g_hot = H_NONE; ShowWindow(g_wnd, SW_HIDE); if (toTray) taskButton(false);
 }
-static void closeBig() {
-    if (!getNum(L"closeTold", 0)) { setNum(L"closeTold", 1); MessageBoxW(g_wnd, L"창만 닫히고 시간은 계속 잽니다.\n\n다시 열기: 화면 오른쪽 아래 알림 영역에서 빨간 스톱워치 아이콘을 누르세요.\n완전히 끝내기: 그 아이콘을 오른쪽 클릭하고 [종료]를 누르세요.", L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST); }
+static void closeBig() {                  // X 단추, Alt+F4, 작업 표시줄의 [창 닫기]
+    if (closeQuits()) { DestroyWindow(g_wnd); return; }      // WM_DESTROY가 기록을 저장한다
+    // closeTold: 1은 v18까지의 안내를 본 사람, 2는 끄는 방법을 고를 수 있다는 안내까지 본 사람
+    if (getNum(L"closeTold", 0) < 2) { setNum(L"closeTold", 2); MessageBoxW(g_wnd, L"창만 닫히고, 프로그램은 백그라운드(창 없이 계속 실행되는 상태)에 남아 시간을 계속 잽니다.\n\n다시 열기: 화면 오른쪽 아래 알림 영역에서 빨간 스톱워치 아이콘을 누르세요.\n완전히 끝내기: 그 아이콘을 오른쪽 클릭하고 [종료]를 누르세요.\n\nX를 누를 때 프로그램이 완전히 꺼지게 하려면 설정에서 [X를 눌러도 백그라운드에서 계속 실행]을 끄세요.", L"Drawing_Time", MB_ICONINFORMATION | MB_TOPMOST); }
     hideBig(true);
 }
 static void raise() {

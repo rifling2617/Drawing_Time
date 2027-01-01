@@ -1,7 +1,7 @@
 // 설정 창: 설정, 앱 정보, 개발 기록. main.cpp의 그리기 도구와 설정 함수를 쓴다.
 #pragma once
 #include "about.h"
-enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_COPY, S_ALPHA, S_THEME = 20, S_INPUT = 30, S_IDLE = 40, S_QUOTE = 50, S_INFO = 60 };
+enum { S_TAB = 1, S_TASKBAR = 10, S_AUTORUN, S_MINI, S_CLEARAPPS, S_CAPTURE, S_GUIDE, S_REPORT, S_MOVE, S_COPY, S_ALPHA, S_THEME = 20, S_CLOSE = 28, S_INPUT = 30, S_IDLE = 40, S_QUOTE = 50, S_INFO = 60 };
 static int g_copied; static i64 g_copyT;     // 메일 주소 복사의 결과(1 복사함, 2 못 함)와 그 시각. 잠시 뒤 원래 글로 돌아온다
 const i64 COPY_MS = 2500;
 static int g_setPress; static i64 g_setPressT = -10000; static bool g_setSlide;      // 방금 누른 버튼, 투명도 막대를 끄는 중
@@ -86,6 +86,7 @@ static float drawAlpha(Graphics &g, float y) {
     g_spots.push_back({ RectF(AX - 10, cy - 15, AW + 20, 30), S_ALPHA }); return y + 96;
 }
 static void setClear(int v) { v = max(0, min(CLEAR_MAX, v)); if (v == g_clear) return; g_clear = v; setNum(L"clear", v); applyLook(); }      // 설정값 "clear"는 직접 바꿀 때만 저장한다
+static const wchar_t *CLOSE_ON = L"지금: X를 누르면 창만 닫히고 시간은 계속 잽니다.", *CLOSE_OFF = L"지금: X를 누르면 프로그램이 완전히 꺼집니다.";
 static void drawSettings(Graphics &g, float h) {
     static const wchar_t *TABS[] = { L"설정", L"앱 정보", L"개발 기록" };
     g.Clear(BG); g_spots.clear(); float y = STOP + 22 - g_setY, x = SP;
@@ -101,6 +102,7 @@ static void drawSettings(Graphics &g, float h) {
         }
         y = drawRow(g, y, L"작업 표시줄에 표시", L"표시를 꺼도 알림 영역의 아이콘은 남습니다.", S_TASKBAR, g_task != 0);
         if (!g_demo) y = drawRow(g, y, L"PC를 켜면 자동으로 띄우기", L"Windows에 로그인하면 큰 창이 바로 나옵니다.", S_AUTORUN, autorun());
+        y = drawRow(g, y, L"X를 눌러도 백그라운드에서 계속 실행", closeQuits() ? CLOSE_OFF : CLOSE_ON, S_CLOSE, !closeQuits());
         y = drawRow(g, y, L"그릴 때 작은 시간 표시", L"작은 창을 꺼도 그림 그린 시간은 계속 잽니다.", S_MINI, g_miniPos < 5, I_MINI);
         if (g_miniPos < 5) {
             y -= 6; box(g, SP, y, SW - 2 * SP, 38, 10, g_unlock ? ACC : g_custom ? PALE : g_setHot == S_MOVE ? HOV : LINE);
@@ -142,6 +144,7 @@ static void setAct(int id) {
     if (id >= S_TAB && id < S_TAB + 3) { if (g_setTab != id - S_TAB) { g_setTab = id - S_TAB; g_setY = 0; } }
     else if (id == S_TASKBAR) { setNum(L"taskbar", !g_task); taskButton(!g_task); if (g_set) SetForegroundWindow(g_set); }
     else if (id == S_AUTORUN) toggleAutorun(g_set);
+    else if (id == S_CLOSE) setNum(L"closeQuit", !closeQuits());
     else if (id == S_MINI) setMini(g_miniPos < 5 ? 5 : (int)min((DWORD)4, getNum(L"miniLast", 0)));
     else if (id == S_CAPTURE) toggleCapture(g_set);
     else if (id == S_GUIDE) openGuide(0);

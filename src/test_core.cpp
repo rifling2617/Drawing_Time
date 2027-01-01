@@ -64,6 +64,8 @@ int main() {
       ok("모르는 형식의 답은 무시", !j("\"v14-beta\"") && !j("\"14\"") && !j("\"v\"") && !j("\"v-3\"") && !j("\"v0\"") && !j("\"v99999999999\"") && !j("null") && !latestVersion("") && !latestVersion("{\"tag_name\"") && !latestVersion("{\"tag_name\":\"v14") && !latestVersion("<html>v14</html>"));
       ok("설명 글에 적힌 가짜 항목에 속지 않음", latestVersion("{\"body\":\"\\\"tag_name\\\":\\\"v99\\\"\",\"tag_name\":\"v13\"}") == 13); }
     ok("시간 표기", hm(59 * 60000) == L"59분" && hm(3600000) == L"1시간" && hm(8040000) == L"2시간 14분");
+    ok("1분 미만은 초, 그린 적이 없을 때만 0분", hm(0) == L"0분" && hm(1) == L"1초" && hm(45999) == L"45초" && hm(59999) == L"59초" && hm(60000) == L"1분" && hm(119999) == L"1분");
+    { bool same = true; for (i64 v = 0; v < 7500000; v += 250) same &= (hm(v) == hm(v + 250)) == (shownTime(v) == shownTime(v + 250)); ok("시간 글이 바뀔 때만 화면을 다시 그리는 번호도 바뀜", same); }
     { const int n = sizeof QUOTES / sizeof *QUOTES; bool uniq = true, adj = true, stable = true; int same = 0, prev = -1;
       for (int day = d; day < d + 400; day++) { std::set<int> seen;
         for (int s = 0; s < 144; s++) { int q = quoteAt(day, s, n); if (s < n) uniq &= seen.insert(q).second; adj &= q != prev && q >= 0 && q < n; prev = q; same += s < n && q == quoteAt(day + 1, s, n); } }

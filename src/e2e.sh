@@ -39,7 +39,8 @@ xdotool mousemove $GEAR click 1; sleep .8; S=$(probe | grep DrawTimeSettings | a
 set -- $S; X=$1; Y=$(($4-664-($3-$1-440)/2)); click() { xdotool mousemove $((X+$1)) $((Y+$2)) click 1; sleep .4; }
 click 390 208; ok "작업 표시줄 표시 끄기" '! has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x0 ]'
 click 390 208; ok "작업 표시줄 표시 켜기" 'has DrawTimeTask && [ "$(reg DrawTimeDemo taskbar)" = 0x1 ]'
-click 390 274; ok "작은 시간 다시 켜기" '[ "$(reg DrawTimeDemo mini)" = 0x0 ]'
+click 390 274; A=$(reg DrawTimeDemo closeQuit); click 390 274; ok "X를 누를 때 완전히 끄기와 백그라운드 유지를 설정에서 바꿈" '[ "$A" = 0x1 ] && [ "$(reg DrawTimeDemo closeQuit)" = 0x0 ]'
+click 390 340; ok "작은 시간 다시 켜기" '[ "$(reg DrawTimeDemo mini)" = 0x0 ]'
 import -window root $TMP/set0.png; click 100 30; import -window root $TMP/set1.png; click 180 30; import -window root $TMP/set2.png; xdotool click 5 click 5 click 5; sleep .4; import -window root $TMP/set3.png
 ok "앱 정보, 개발 기록, 스크롤이 서로 다른 화면" '! same set0 set1 && ! same set1 set2 && ! same set2 set3'
 xdotool key Escape; sleep .4; ok "Esc로 설정 창만 닫힘" '! has DrawTimeSettings && has DrawTimeDemo'
@@ -82,6 +83,9 @@ run "$(z $OLD/Drawing_Time.exe)"; sleep 2; run "$(z $V/Drawing_Time.exe)"; sleep
 ok "이전 버전을 끝내고 이어받음" 'up "$(basename $V).Drawing_Time.exe" && ! up "$(basename $OLD).Drawing_Time.exe"'
 draw; draw; sleep 11; ok "실제용은 마우스를 세지 않고 기록도 그대로" '[ "$(cat "$R1")" = "$B0" ]'
 kill_wine; $WINE reg add 'HKCU\Software\DrawTime' /v input /t REG_DWORD /d 1 /f >/dev/null 2>&1; run "$(z $V/Drawing_Time.exe)"; sleep 2; run "$(z $PAINT)"; sleep 5; rect Notepad; dragto $((L+120)) $((T+12)) $((L+200)) $((T+40)); dragto $((L+200)) $((T+40)) $((L+120)) $((T+12)); sleep 11; ok "마우스를 골라도 제목 표시줄을 끄는 것은 세지 않음" '[ "$(cat "$R1")" = "$B0" ]'
-for i in 1 2 3 4 5; do draw 12; done; sleep 11; ok "마우스를 고르면 실제용도 캔버스의 끌기를 셈" '[ "$(cat "$R1")" != "$B0" ]'; $WINE reg delete 'HKCU\Software\DrawTime' /v input /f >/dev/null 2>&1
+for i in 1 2 3 4 5; do draw 12; done; sleep 11; ok "마우스를 고르면 실제용도 캔버스의 끌기를 셈" '[ "$(cat "$R1")" != "$B0" ]'
+B1=$(cat "$R1"); $WINE reg add 'HKCU\Software\DrawTime' /v closeQuit /t REG_DWORD /d 1 /f >/dev/null 2>&1; sleep 10; for i in 1 2 3; do draw 12; done; run "$(z $V/Drawing_Time.exe)"; sleep 2; clickat $(xy=($(probe | grep " DrawTime " | head -1 | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}')); echo $((xy[2]-49)) $((xy[1]+41))); sleep 1.5
+ok "완전히 끄기를 고르면 X로 프로그램이 꺼지고, 방금 그린 시간까지 저장됨" '! up "$(basename $V).Drawing_Time.exe" && [ "$(cat "$R1")" != "$B1" ]'
+run "$(z $V/Drawing_Time.exe)"; sleep 3; ok "꺼진 뒤 다시 켜짐" 'up "$(basename $V).Drawing_Time.exe"'; for k in input closeQuit; do $WINE reg delete 'HKCU\Software\DrawTime' /v $k /f >/dev/null 2>&1; done
 ok "자동 실행 경로가 새 파일을 따옴표로 가리킴" '$WINE reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v DrawTime | grep -qF "\"$(z $V/Drawing_Time.exe)\""'
 kill_wine; echo "실패 $F"; echo "$TMP"; exit $F

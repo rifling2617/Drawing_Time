@@ -3,7 +3,7 @@
 name: Windows test
 on:
   push:
-    branches: [claude/project-thread-tdlgzz]
+    branches: [claude/project-thread-28fx36]
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -35,7 +35,7 @@ jobs:
           cp ../out/new/Drawing_Time.exe ../out/new/Drawing_Time_Demo.exe
           cp -r . ../out/oldver; sed -i 's/#define APP_VERSION L"v[0-9]*"/#define APP_VERSION L"v1"/' ../out/oldver/about.h; mkdir -p ../out/v1      # 새 버전 단추를 보기 위해 번호만 v1로 낮춘 앱
           g++ $F ../out/oldver/main.cpp ../out/app.o -o ../out/v1/Drawing_Time.exe $L
-          for v in 15 17; do curl -sSfL -o ../out/v$v.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$v/Drawing_Time_v$v.zip"; done
+          for v in 15 17 18; do curl -sSfL -o ../out/v$v.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$v/Drawing_Time_v$v.zip"; done
       - name: Test
         shell: pwsh
         run: ./src/windows_e2e.ps1 -Out "$PWD/out" -Part ${{ matrix.part }}

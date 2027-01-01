@@ -1,7 +1,7 @@
 // 설정 창의 "앱 정보"와 "개발 기록". 실제로 있었던 변경만 적는다. 최신 버전이 위. 날짜는 적지 않는다.
 #pragma once
 #include "dev.h"
-#define APP_VERSION L"v18"
+#define APP_VERSION L"v19"
 struct Entry { const wchar_t *head, *side; std::vector<const wchar_t *> lines; };
 
 static const std::vector<Entry> ABOUT = {
@@ -40,6 +40,10 @@ static const std::vector<Entry> ABOUT = {
 };
 
 static const std::vector<Entry> HISTORY = {
+    { L"v19", L"", {
+        L"1분이 안 되는 시간을 초로 표시. 몇 초만 그린 날이 막대는 있는데 0분으로 보이던 문제를 고침",
+        L"그래프에서 아직 오지 않은 날을 빨간색 \"미래\"로 표시",
+        L"X를 누르면 완전히 꺼지는지 백그라운드에 남는지 미리 알려 주고, 설정에서 고를 수 있음" } },
     { L"v18", L"", {
         L"큰 창이 저절로 맨 뒤로 가거나 맨 위로 올라오던 문제를 고침. 이제 누르거나 부를 때만 앞으로 나옴",
         L"창이 바뀌는 짧은 순간에 타이머가 끊기고 작은 시간 창이 깜빡일 수 있던 문제를 고침",

@@ -139,9 +139,12 @@ inline int quoteAt(int day, int slot, int n, int every = QUOTE_DEF) {       // s
     return a[slot % n];
 }
 
-inline std::wstring hm(i64 ms) {                         // "2시간 14분"
+// 화면에 보이는 시간. 1분이 안 되면 초로 적어, 그린 적이 있는 날이 "0분"으로 보이지 않게 한다
+inline i64 shownTime(i64 ms) { return ms <= 0 ? 0 : ms < 60000 ? std::max((i64)1, ms / 1000) : 60 + ms / 60000; }      // hm()의 글이 바뀔 때만 달라지는 번호
+inline std::wstring hm(i64 ms) {                         // "2시간 14분", "45초"
     wchar_t b[48]; long long m = ms / 60000;
-    if (m < 60) swprintf(b, 48, L"%lld분", m);
+    if (ms > 0 && !m) swprintf(b, 48, L"%lld초", (long long)shownTime(ms));
+    else if (m < 60) swprintf(b, 48, L"%lld분", m);
     else if (m % 60) swprintf(b, 48, L"%lld시간 %lld분", m / 60, m % 60);
     else swprintf(b, 48, L"%lld시간", m / 60);
     return b;

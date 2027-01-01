@@ -39,11 +39,11 @@ public static class U {
 if (-not ('U' -as [type])) { throw '시험 도구를 만들지 못했습니다' }      # 도구 없이 이어 가면 실패가 통과로 보일 수 있다
 $Out = (Resolve-Path $Out).Path; $K = 'HKCU:\Software\DrawTime'; $D = "$env:LOCALAPPDATA\DrawTime"; $R = "$D\record.txt"; $T = Join-Path $env:RUNNER_TEMP 'dt'; mkdir -Force $T | Out-Null
 function stopAll { Get-Process Drawing_Time, Drawing_Time_Demo -ErrorAction Ignore | Stop-Process -Force; Start-Sleep -Milliseconds 500 }
-function fresh { stopAll; Remove-Item -Recurse -Force $D, $K -ErrorAction Ignore; New-Item -Force $K | Out-Null; mkdir -Force $D | Out-Null; reg_ guideDone 1; reg_ closeTold 1 }
+function fresh { stopAll; Remove-Item -Recurse -Force $D, $K -ErrorAction Ignore; New-Item -Force $K | Out-Null; mkdir -Force $D | Out-Null; reg_ guideDone 1; reg_ closeTold 2 }
 function reg_($n, $v) { Set-ItemProperty $K $n $v -Type DWord }
 function app($dir, $wait = 2500) { $p = Start-Process "$dir\Drawing_Time.exe" -PassThru; Start-Sleep -Milliseconds $wait; $p }
 function sec { $d = (Get-Date).ToString('yyyy-MM-dd'); $l = Get-Content $R -ErrorAction Ignore | Where-Object { $_ -like "$d *" }; if ($l) { [int]($l -split ' ')[1] } else { 0 } }
-$N = "$Out\new"; foreach ($v in 15, 17) { Expand-Archive "$Out\v$v.zip" "$T\v$v" -Force }
+$N = "$Out\new"; foreach ($v in 15, 17, 18) { Expand-Archive "$Out\v$v.zip" "$T\v$v" -Force }
 "INFO $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
 
 if ($Part -eq 'app') {
@@ -101,6 +101,14 @@ $lk = [U]::Rect([U]::Find('DrawTimeX', $p.Id)); [U]::Click($lk[0] + 12, $lk[1] +
 $w = [U]::Find('DrawTime', $p.Id); [void][U]::PostMessage($w, 0x8001, [IntPtr]0, [IntPtr]0x0202); Start-Sleep 1; $q0 = [U]::Rect($w); [U]::Pull($q0[0] + 130, $q0[1] + 34, -80, 30); $q1 = [U]::Rect($w); ok '이름 줄을 끌면 큰 창이 따라 옴' ($q1[0] -eq $q0[0] - 80 -and $q1[1] -eq $q0[1] + 30); [U]::Pull($q1[0] + 21, $q1[1] + 300, -60, 0); $q2 = [U]::Rect($w); ok "왼쪽 가장자리를 끌면 넓어지고 오른쪽은 제자리($($q1 -join ',') > $($q2 -join ','))" ($q2[0] -eq $q1[0] - 60 -and $q2[2] -eq $q1[2]); [U]::Pull($q2[0] + 21, $q2[1] + 300, 60, 0); [U]::Pull($q1[0] + 130, $q1[1] + 34, 80, -30); front
 ok '레지스트리 자동 실행을 저절로 등록하지 않음' (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' DrawTime -ErrorAction Ignore))
 
+'== X 단추'
+function pressX { $w = [U]::Find('DrawTime', $p.Id); [void][U]::PostMessage($w, 0x8001, [IntPtr]0, [IntPtr]0x0202); Start-Sleep 1; $q = [U]::Rect($w); $s = ($q[2] - $q[0]) / 360; [U]::Click($q[2] - [int](49 * $s), $q[1] + [int](41 * $s)); Start-Sleep 2; $p.Refresh() }
+pressX; $w = [U]::Find('DrawTime', $p.Id); ok '기본: X를 누르면 창만 숨고 계속 실행됨' (-not $p.HasExited -and $w -ne 0 -and -not [U]::IsWindowVisible($w))
+front; $a = sec; [U]::Drag($cx, $cy, 3000); Start-Sleep 11; $b = sec; ok "창을 닫은 뒤에도 시간을 잼($a > $b)" ($b - $a -ge 2)
+reg_ closeQuit 1; [void][U]::PostMessage($w, 0x8001, [IntPtr]0, [IntPtr]0x0202); Start-Sleep 11; front; $a = sec; [U]::Drag($cx, $cy, 3000); pressX; $b = sec; ok "완전히 끄기: X를 누르면 프로그램이 꺼지고 방금 그린 시간까지 저장됨($a > $b)" ($p.HasExited -and $b - $a -ge 2 -and $b - $a -le 4)
+reg_ closeQuit 0; reg_ closeTold 1; $p = app $N; pressX; $told = @([U]::All($p.Id) -match '^#32770 보임').Count; ok '이전 안내를 본 사람에게도 X의 안내가 한 번 나옴' ($told -eq 1 -and (Get-ItemProperty $K).closeTold -eq 2); [U]::Key(0x0D); Start-Sleep 1; $p.Refresh(); ok '안내를 닫으면 창만 숨고 계속 실행됨' (-not $p.HasExited -and -not [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id)))
+pressX; ok '안내는 두 번 나오지 않음' (@([U]::All($p.Id) -match '^#32770 보임').Count -eq 0); stopAll; $p = app $N; front
+
 '== Abuse Case'
 $dt = (Get-Date).ToString('yyyy-MM-dd'); 1..8 | ForEach-Object { Start-Process "$N\Drawing_Time.exe" }; Start-Sleep 4; ok '여러 번 동시에 켜도 하나만 남음' (@(Get-Process Drawing_Time).Count -eq 1)
 $a = sec; front; [U]::SetCursorPos($cx, $cy) | Out-Null; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Flood(60000); "  INFO 마우스 신호 6만 개 $($s.ElapsedMilliseconds)ms"; Start-Sleep 3; $p = Get-Process Drawing_Time; $w = [U]::Find('DrawTime', $p.Id); ok '신호를 연타해도 멈추지 않음' ([U]::Alive($w)); Start-Sleep 9; ok '누르지 않은 움직임은 세지 않음' ((sec) -eq $a)
@@ -117,8 +125,8 @@ stopAll; Set-ItemProperty $R IsReadOnly $true; $p = app $N; front; [U]::Drag($cx
 $x = Get-Content $R -Raw; [IO.File]::WriteAllBytes($R, [byte[]]::new(64)); $p = app $N; ok '0으로 채워진 기록은 원본을 따로 남기고 예비본에서 바로 되살림' ((Test-Path "$D\record_damaged.txt") -and (Get-Content $R -Raw) -eq $x); stopAll
 Get-ChildItem $D | ForEach-Object { "  INFO 기록 폴더: $($_.Name) $($_.Length)" }
 
-'== Migration (공개된 v15, v17에서)'
-foreach ($v in 15, 17) { fresh; reg_ input 1; reg_ quoteMin 30; reg_ idle 3; Set-ItemProperty $K apps 'my paint.exe|b.exe'; "2024-02-29 3600`n2025-12-31 7261`n" | Set-Content -NoNewline $R; $o = app "$T\v$v"; $s0 = Get-Item $K | Select-Object -Expand Property | Sort-Object; $v0 = $s0 | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }
+'== Migration (공개된 v15, v17, v18에서)'
+foreach ($v in 15, 17, 18) { fresh; reg_ input 1; reg_ quoteMin 30; reg_ idle 3; Set-ItemProperty $K apps 'my paint.exe|b.exe'; "2024-02-29 3600`n2025-12-31 7261`n" | Set-Content -NoNewline $R; $o = app "$T\v$v"; $s0 = Get-Item $K | Select-Object -Expand Property | Sort-Object; $v0 = $s0 | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }
     $n_ = app $N 4000; $o.Refresh(); ok "v$v 위에 켜면 이전 것을 끝내고 이어받음" ($o.HasExited -and -not $n_.HasExited); $v1 = Get-Item $K | Select-Object -Expand Property | Sort-Object | Where-Object { $_ -ne 'updateTold' } | ForEach-Object { "$_=$((Get-ItemProperty $K).$_)" }; ok "v$v 설정 그대로" (($v0 -join ';') -eq ($v1 -join ';')); ok "v$v 기록 그대로" ((Get-Content $R -Raw) -eq "2024-02-29 3600`n2025-12-31 7261`n") }
 
 '== 업데이트 확인 (실제 GitHub, 한 번씩)'
