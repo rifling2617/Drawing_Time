@@ -85,11 +85,13 @@ static void backup() {
     if (g_demo || g_loadFailed || g_dirty || g_log.ms.empty() || g_log.ms.size() < backupLog().ms.size()) return;
     CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_backup.txt").c_str(), FALSE);
 }
+static void save();
 static void load() {
     std::string s; int r = readFile(L"\\record.txt", s); g_loadFailed = r == RD_FAIL; if (r != RD_OK) return;
     if (g_log.parse(s) && !s.empty()) { backup(); return; }
     CopyFileW((g_dir + L"\\record.txt").c_str(), (g_dir + L"\\record_damaged.txt").c_str(), FALSE);     // 다음 저장이 덮어쓰기 전에 원본을 남긴다
-    for (auto &e : backupLog().ms) if (g_log.ms.insert(e).second) g_dirty = true;      // 읽지 못한 날짜만 예비본에서 채운다
+    for (auto &e : backupLog().ms) if (g_log.ms.insert(e).second) g_dirty = true;      // 읽지 못한 날짜만 예비본에서 채우고 바로 저장한다
+    save();
 }
 static void save() {
     g_lastSave = now();

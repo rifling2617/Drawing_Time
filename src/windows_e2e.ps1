@@ -51,6 +51,8 @@ Push-Location $T; $p = Start-Process "$Out\test_app.exe" -PassThru; $null = $p.H
 '== Smoke, E2E'; fresh
 $p = app $N; $w = [U]::Find('DrawTime', $p.Id); ok '켜지고 큰 창이 보임' ($w -ne 0 -and [U]::IsWindowVisible($w)); [U]::All($p.Id) | ForEach-Object { "  INFO $_" }; ok '응답함' ([U]::Alive($w))
 ok 'exe 속성의 버전이 앱 버전과 같음' ((Select-String -Path "$PSScriptRoot\about.h" 'APP_VERSION L"v(\d+)"').Matches[0].Groups[1].Value -eq ((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion -replace '^.*\.', '')); "  INFO 파일 버전 $((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion)"
+stopAll; [void][U]::SetCursorPos(5, 400); function snap($q) { $b = [Drawing.Bitmap]::new($q[2] - $q[0], $q[3] - $q[1]); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($q[0], $q[1], 0, 0, $b.Size); $m = [IO.MemoryStream]::new(); $b.Save($m, 'Png'); [Convert]::ToBase64String($m.ToArray()) }; Add-Type -AssemblyName System.Drawing
+$p = app $N 2500; $q = [U]::Rect([U]::Find('DrawTime', $p.Id)); $on = snap $q; stopAll; $off = snap $q; reg_ hideCapture 1; $p = app $N 2500; $hid = snap $q; $vis = [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id)); ok '방송 화면에서 숨기기: 화면 캡처에 큰 창이 나오지 않음' ($on -ne $off -and $hid -eq $off -and $vis)
 }
 '== 그림 프로그램 준비'; fresh; reg_ input 1; reg_ idle 0; $p = app $N; $paint = Get-Command mspaint -ErrorAction Ignore
 $canvas = $null
@@ -81,7 +83,7 @@ fresh; reg_ input 1; reg_ idle 0; "2024-02-29 3600`n2026-12-01 7200`n" | Set-Con
 foreach ($i in 1..12) { $p = app $N 1500; front; [U]::Drag($cx, $cy, 400 + $i * 90); Stop-Process $p -Force; Start-Sleep -Milliseconds 300; $x = Get-Content $R; if ($x[0] -ne '2024-02-29 3600' -or $x[1] -ne '2026-12-01 7200' -or ($x | Where-Object { $_ -notmatch '^\d{4}-\d\d-\d\d \d+$' })) { $bad++ } }; ok '그리는 중에 12번 강제로 꺼도 기록이 온전함' ($bad -eq 0)
 $a = sec; $p = app $N 1500; front; $h = [IO.File]::Open($R, 'Open', 'Read', 'Read'); [U]::Drag($cx, $cy, 3000); Start-Sleep 11; $mid = sec; $h.Close(); Start-Sleep 11; $b = sec; ok "다른 프로그램이 기록을 잡고 있다 놓으면 밀린 시간까지 저장($a, $mid, $b)" ($mid -eq $a -and $b -ge $a + 2)
 stopAll; Set-ItemProperty $R IsReadOnly $true; $p = app $N; front; [U]::Drag($cx, $cy, 2500); Start-Sleep 12; $w = [U]::Find('DrawTime', $p.Id); ok '읽기 전용 기록이어도 앱이 계속 돎' ([U]::Alive($w)); "  INFO 창 이름: $([U]::Text($w))"; Set-ItemProperty $R IsReadOnly $false; stopAll
-$x = Get-Content $R -Raw; [IO.File]::WriteAllBytes($R, [byte[]]::new(64)); $p = app $N; ok '0으로 채워진 기록은 원본을 따로 남김' (Test-Path "$D\record_damaged.txt"); stopAll
+$x = Get-Content $R -Raw; [IO.File]::WriteAllBytes($R, [byte[]]::new(64)); $p = app $N; ok '0으로 채워진 기록은 원본을 따로 남기고 예비본에서 바로 되살림' ((Test-Path "$D\record_damaged.txt") -and (Get-Content $R -Raw) -eq $x); stopAll
 Get-ChildItem $D | ForEach-Object { "  INFO 기록 폴더: $($_.Name) $($_.Length)" }
 
 '== Migration (공개된 v15, v16에서)'
@@ -107,7 +109,8 @@ foreach ($m in $try) { Get-ChildItem $e -Filter *.dll | Remove-Item -Force; Copy
 ok "실행 파일 옆의 가짜 DLL을 하나도 불러오지 않음 [$($hit -join ', ')]" (-not $hit)
 
 '== 다른 계정, Defender'
-fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = [Guid]::NewGuid().ToString('N') + 'aA1!'; net user dtother $pw /add | Out-Null; $open = "$env:PUBLIC\dt.txt"; 'x' | Set-Content $open
+fresh; $p = app $N; stopAll; "2026-12-01 1" | Set-Content $R; $pw = 'aA1!' + [Guid]::NewGuid().ToString('N').Substring(0, 9)      # 14자를 넘으면 net user가 되묻는다
+; net user dtother $pw /add | Out-Null; $open = "$env:PUBLIC\dt.txt"; 'x' | Set-Content $open
 $a = [U]::As('dtother', $pw, $open, $false); $b = [U]::As('dtother', $pw, $R, $false); $c = [U]::As('dtother', $pw, $R, $true); ok "다른 Windows 계정은 기록을 읽지도 고치지도 못함(공용 파일 읽기 $a, 기록 읽기 $b, 쓰기 $c)" ($a -eq '됨' -and $b -eq '거부' -and $c -eq '거부' -and (Get-Content $R -Raw).Trim() -eq '2026-12-01 1'); net user dtother /delete | Out-Null
 $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction Ignore | Select-Object -First 1; $st = Get-MpComputerStatus -ErrorAction Ignore; "  INFO Defender $($st.AMEngineVersion) 정의 $($st.AntivirusSignatureVersion) 서비스 $($st.AMServiceEnabled)"
 Get-MpPreference | Select-Object -Expand ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Ignore }      # 시험용 PC는 드라이브 전체가 검사에서 빠져 있다
@@ -116,6 +119,6 @@ if ($mp) { foreach ($f in (Resolve-Path "$N\Drawing_Time.exe").Path, (Resolve-Pa
 '== Performance'
 fresh; $s = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$N\Drawing_Time.exe" -PassThru; while ([U]::Find('DrawTime', $p.Id) -eq 0 -or -not [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id))) { Start-Sleep -Milliseconds 5; if ($s.ElapsedMilliseconds -gt 20000) { break } }; "  INFO 켜는 시간 $($s.ElapsedMilliseconds)ms"; Start-Sleep 12
 $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $g0 = [U]::GetGuiResources($p.Handle, 0); Start-Sleep 20; $p.Refresh(); $cpu = ($p.TotalProcessorTime.TotalMilliseconds - $c0) / 200; "  INFO 쉬는 중 CPU $([Math]::Round($cpu, 2))%(코어 1개 기준), 메모리 $([Math]::Round($p.PrivateMemorySize64 / 1MB, 1))MB, GDI $g0"; ok '쉬는 중 CPU 3% 미만' ($cpu -lt 3)
-reg_ input 1; stopAll; $p = app $N 3000; front; $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Drag($cx, $cy, 10000); $p.Refresh(); "  INFO 그리는 중 CPU $([Math]::Round(($p.TotalProcessorTime.TotalMilliseconds - $c0) / $s.ElapsedMilliseconds * 100, 2))%"; ok 'GDI 객체가 늘어나지 않음' ([U]::GetGuiResources($p.Handle, 0) -lt 200)
+reg_ input 1; stopAll; $p = app $N 3000; front; $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalMilliseconds; $s = [Diagnostics.Stopwatch]::StartNew(); [U]::Drag($cx, $cy, 10000); $p.Refresh(); "  INFO 그리는 중 CPU $([Math]::Round(($p.TotalProcessorTime.TotalMilliseconds - $c0) / $s.ElapsedMilliseconds * 100, 2))%($([int]$p.TotalProcessorTime.TotalMilliseconds - [int]$c0)ms), 살아 있음 $(-not $p.HasExited), 작은 시간 $([U]::IsWindowVisible([U]::Find('DrawTimeMini', $p.Id)))"; ok 'GDI 객체가 늘어나지 않음' ([U]::GetGuiResources($p.Handle, 0) -lt 200)
 }
 stopAll; Stop-Process -Name mspaint -Force -ErrorAction Ignore; "실패 $script:Fails"; exit $script:Fails
