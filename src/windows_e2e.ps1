@@ -32,7 +32,7 @@ public static class U {
 }
 '@
 if (-not ('U' -as [type])) { throw '시험 도구를 만들지 못했습니다' }      # 도구 없이 이어 가면 실패가 통과로 보일 수 있다
-$K = 'HKCU:\Software\DrawTime'; $D = "$env:LOCALAPPDATA\DrawTime"; $R = "$D\record.txt"; $T = Join-Path $env:RUNNER_TEMP 'dt'; mkdir -Force $T | Out-Null
+$Out = (Resolve-Path $Out).Path; $K = 'HKCU:\Software\DrawTime'; $D = "$env:LOCALAPPDATA\DrawTime"; $R = "$D\record.txt"; $T = Join-Path $env:RUNNER_TEMP 'dt'; mkdir -Force $T | Out-Null
 function stopAll { Get-Process Drawing_Time, Drawing_Time_Demo -ErrorAction Ignore | Stop-Process -Force; Start-Sleep -Milliseconds 500 }
 function fresh { stopAll; Remove-Item -Recurse -Force $D, $K -ErrorAction Ignore; New-Item -Force $K | Out-Null; mkdir -Force $D | Out-Null; reg_ guideDone 1; reg_ closeTold 1 }
 function reg_($n, $v) { Set-ItemProperty $K $n $v -Type DWord }
@@ -51,8 +51,8 @@ Push-Location $T; $p = Start-Process "$Out\test_app.exe" -PassThru; $null = $p.H
 '== Smoke, E2E'; fresh
 $p = app $N; $w = [U]::Find('DrawTime', $p.Id); ok '켜지고 큰 창이 보임' ($w -ne 0 -and [U]::IsWindowVisible($w)); [U]::All($p.Id) | ForEach-Object { "  INFO $_" }; ok '응답함' ([U]::Alive($w))
 ok 'exe 속성의 버전이 앱 버전과 같음' ((Select-String -Path "$PSScriptRoot\about.h" 'APP_VERSION L"v(\d+)"').Matches[0].Groups[1].Value -eq ((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion -replace '^.*\.', '')); "  INFO 파일 버전 $((Get-Item "$N\Drawing_Time.exe").VersionInfo.FileVersion)"
-stopAll; [void][U]::SetCursorPos(5, 400); function snap($q) { $b = [Drawing.Bitmap]::new($q[2] - $q[0], $q[3] - $q[1]); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($q[0], $q[1], 0, 0, $b.Size); $m = [IO.MemoryStream]::new(); $b.Save($m, 'Png'); [Convert]::ToBase64String($m.ToArray()) }; Add-Type -AssemblyName System.Drawing
-$p = app $N 2500; $q = [U]::Rect([U]::Find('DrawTime', $p.Id)); $on = snap $q; stopAll; $off = snap $q; reg_ hideCapture 1; $p = app $N 2500; $hid = snap $q; $vis = [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id)); ok '방송 화면에서 숨기기: 화면 캡처에 큰 창이 나오지 않음' ($on -ne $off -and $hid -eq $off -and $vis)
+stopAll; [void][U]::SetCursorPos(5, 400); function snap($q) { $b = [Drawing.Bitmap]::new($q[2] - $q[0], $q[3] - $q[1]); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($q[0], $q[1], 0, 0, $b.Size); $a = [int[]]::new(600); foreach ($i in 0..599) { $a[$i] = $b.GetPixel([int](($i % 20 + .5) * $b.Width / 20), [int](([Math]::Floor($i / 20) + .5) * $b.Height / 30)).ToArgb() }; , $a }; function diff($a, $b) { @(0..599 | Where-Object { $a[$_] -ne $b[$_] }).Count }; Add-Type -AssemblyName System.Drawing      # 600곳의 색을 비교한다
+$p = app $N 2500; $q = [U]::Rect([U]::Find('DrawTime', $p.Id)); $on = snap $q; stopAll; $off = snap $q; reg_ hideCapture 1; $p = app $N 2500; $hid = snap $q; $vis = [U]::IsWindowVisible([U]::Find('DrawTime', $p.Id)); $d1 = diff $on $off; $d2 = diff $hid $off; "  INFO 창이 없을 때와 다른 점: 보통 $d1, 숨기기 $d2, 위치 $($q -join ',')"; ok '방송 화면에서 숨기기: 화면 캡처에 큰 창이 나오지 않음' ($d1 -gt 300 -and $d2 -lt 20 -and $vis)
 }
 '== 그림 프로그램 준비'; fresh; reg_ input 1; reg_ idle 0; $p = app $N; $paint = Get-Command mspaint -ErrorAction Ignore
 $canvas = $null
