@@ -1,0 +1,38 @@
+# 실제 Windows에서 앱을 켜서 시험한다. 시험 브랜치에 올릴 때와 손으로 누를 때만 돈다. Release는 만들지 않는다.
+# 외부 Action과 새 패키지를 쓰지 않는다. 컴파일러는 GitHub의 Windows 이미지에 들어 있는 것을 쓴다.
+name: Windows test
+on:
+  push:
+    branches: [claude/project-thread-4wgtzk]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Get source
+        shell: bash
+        run: |
+          git -c core.autocrlf=false clone --quiet -c core.autocrlf=false "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          git checkout --quiet --detach "$GITHUB_SHA"
+      - name: Build
+        shell: bash
+        run: |
+          export PATH="/c/mingw64/bin:$PATH" PYTHONUTF8=1; g++ --version | head -1
+          cd src; mkdir -p ../out/new; python quotes.py; git diff --exit-code -- quotes.h
+          g++ -Wall -Wextra -static -o ../out/test_core.exe test_core.cpp
+          g++ -O1 -static -o ../out/fuzz_core.exe fuzz_core.cpp
+          windres app.rc ../out/app.o
+          F="-std=c++17 -Wall -Wextra -O2 -s -static -municode -mwindows"; L="-lgdiplus -lgdi32 -lshell32 -ladvapi32 -lole32"
+          g++ $F main.cpp ../out/app.o -o ../out/new/Drawing_Time.exe $L
+          g++ $F test_app.cpp ../out/app.o -o ../out/test_app.exe $L
+          cp ../out/new/Drawing_Time.exe ../out/new/Drawing_Time_Demo.exe
+          for v in 15 16; do curl -sSfL -o ../out/v$v.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$v/Drawing_Time_v$v.zip"; done
+      - name: Test
+        shell: pwsh
+        run: ./src/windows_e2e.ps1 -Out "$PWD/out"
