@@ -16,7 +16,7 @@ static DWORD winBuild() {
     typedef LONG(WINAPI * F)(OSVERSIONINFOW *); F f = (F)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"); OSVERSIONINFOW v{}; v.dwOSVersionInfoSize = sizeof v; return f && !f(&v) ? v.dwBuildNumber : 0;
 }
 static bool canHide() {                     // 19041보다 낮으면 숨는 대신 검은 상자로 나온다. 그보다 높아도 이 앱 같은 반투명 창은 거절하는 Windows가 있어(Server 2022에서 오류 8) 보이지 않는 창으로 한 번 물어본다
-    static int can = -1; if (can >= 0) return can; if (winBuild() < 19041) return can = 0;
+    static int can = -1; if (can >= 0) return can; if (winBuild() < 19041) { can = 0; return false; }
     HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"DrawTimeToast", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, g_inst, 0); if (!h) return false;
     can = SetWindowDisplayAffinity(h, 0x11) != 0; DestroyWindow(h); return can;
 }
